@@ -221,6 +221,8 @@ for (run of RUNS) {
 		// no key anywhere -> the password box over the game
 		if (run === "key") {
 			r.before = await page.evaluate(() => globalThis.__myCeleste.keyState());
+			// without the login cookie, like the GitHub address
+			await page.deleteCookie(...(await page.cookies()));
 			await page.evaluate(() => globalThis.__myCeleste.breakKey(false));
 			r.recovered = await page.evaluate(async () => await globalThis.__myCeleste.cloudCheck());
 			r.afterRecover = await page.evaluate(() => globalThis.__myCeleste.keyState());

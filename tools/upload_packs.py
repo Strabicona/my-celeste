@@ -57,6 +57,14 @@ LAYOUT = 2  # bump when the pack's layout changes, so packs are rebuilt
 # their newest older version that fits (see fit_everest).
 EVEREST_RUNNING = 6662
 
+# mods held at a known-good version: newer ones break the browser game
+PINNED = {
+    # 1.2.33 (20 Nov 2026): with Strawberry Jam loaded the game froze or
+    # crashed ("unaligned accesses") right before the title screen; 1.2.32 ran
+    # fine until then
+    "GravityHelper": "1.2.32",
+}
+
 
 def vtuple(v):
     return tuple(int(x) for x in re.findall(r"\d+", str(v))[:4])
@@ -83,7 +91,8 @@ def zip_everest_yaml(data, name):
 
 def fit_everest(mods, graph):
     """Swaps mods that need a newer Everest for their newest older file that fits."""
-    needing = [n for n in mods if everest_needed((graph.get(n) or {}).get("Dependencies")) > EVEREST_RUNNING]
+    needing = [n for n in mods if everest_needed((graph.get(n) or {}).get("Dependencies")) > EVEREST_RUNNING
+               or (n in PINNED and str(mods[n].get("Version")) != PINNED[n])]
     if not needing:
         return mods
     search = yaml.safe_load(get("https://maddie480.ovh/celeste/mod_search_database.yaml"))
@@ -100,13 +109,16 @@ def fit_everest(mods, graph):
             except Exception:  # noqa: BLE001
                 continue
             entry = zip_everest_yaml(data, name)
+            if name in PINNED and entry and str(entry.get("Version")) != PINNED[name]:
+                continue
             if entry and everest_needed(entry.get("Dependencies")) <= EVEREST_RUNNING:
                 chosen = (f, entry, data)
                 break
         if not chosen:
-            raise SystemExit(f"{name}: no version found that runs on Everest 1.{EVEREST_RUNNING}")
+            raise SystemExit(f"{name}: no version found that runs on Everest 1.{EVEREST_RUNNING}" + (f" (wanted {PINNED[name]})" if name in PINNED else ""))
         f, entry, data = chosen
-        print(f"  {name}: {info.get('Version')} needs a newer Everest than 1.{EVEREST_RUNNING}; using {entry.get('Version')} instead")
+        why = "is held back" if name in PINNED else f"needs a newer Everest than 1.{EVEREST_RUNNING}"
+        print(f"  {name}: {info.get('Version')} {why}; using {entry.get('Version')} instead")
         mods[name] = {
             "Version": str(entry.get("Version")),
             "URL": f["URL"],

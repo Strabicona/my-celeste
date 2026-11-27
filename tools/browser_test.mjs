@@ -224,6 +224,8 @@ for (run of RUNS) {
 			await page.evaluate(() => globalThis.__myCeleste.breakKey(false));
 			r.recovered = await page.evaluate(async () => await globalThis.__myCeleste.cloudCheck());
 			r.afterRecover = await page.evaluate(() => globalThis.__myCeleste.keyState());
+			// the login cookie would still let it in on this address: drop it
+			await page.deleteCookie(...(await page.cookies()));
 			await page.evaluate(() => globalThis.__myCeleste.breakKey(true));
 			r.lockedCheck = await page.evaluate(async () => await globalThis.__myCeleste.cloudCheck());
 			await sleep(500);

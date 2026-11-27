@@ -175,8 +175,11 @@ export const onRequest = async (ctx: Ctx): Promise<Response> => {
 			}
 			return withCors(request, json({ token }));
 		}
-		const given = bearer(request) || readCookie(request, COOKIE);
-		if (!given || !timingSafeEqual(given, token)) {
+		// either the key sent by the page or the login cookie may let it in
+		// (a stale key no longer hides a good cookie; 27 Nov 2026)
+		const b = bearer(request);
+		const c = readCookie(request, COOKIE);
+		if (!(b && timingSafeEqual(b, token)) && !(c && timingSafeEqual(c, token))) {
 			return withCors(request, json({ error: "locked" }, 401));
 		}
 		try {

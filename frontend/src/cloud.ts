@@ -26,11 +26,42 @@ export class LockedError extends Error {
 const API_BASE: string = (import.meta.env.VITE_API_BASE || "").replace(/\/$/, "");
 const TOKEN_KEY = "my-celeste-access";
 
+// The access key (27 Nov 2026). It used to be deleted after any refused
+// request, which locked every save and report out until a reload ("Password
+// needed again"). Now:
+//  - it is never deleted; a refused request is tried again
+//  - after the password is typed once, the key is also written into the page
+//    address after "#key=" (that part never leaves the browser). Bookmark that
+//    address and every computer opening it starts unlocked; if the key is ever
+//    missing or refused, it is taken back from the address without stopping
+//    the game
+//  - only if no key works anywhere, a small password box appears over the game
+let memoryToken: string | null = null;
+
+function tokenFromAddress(): string | null {
+	const m = /(?:^#|&)key=([^&]+)/.exec(location.hash);
+	return m ? decodeURIComponent(m[1]) : null;
+}
+
 function readToken(): string | null {
+	if (memoryToken) return memoryToken;
 	try {
-		return localStorage.getItem(TOKEN_KEY);
-	} catch {
-		return null;
+		memoryToken = localStorage.getItem(TOKEN_KEY);
+	} catch {}
+	memoryToken ||= tokenFromAddress();
+	if (memoryToken) keep(memoryToken);
+	return memoryToken;
+}
+
+// remember the key in this browser and in the page address
+function keep(token: string) {
+	memoryToken = token;
+	try {
+		if (localStorage.getItem(TOKEN_KEY) !== token) localStorage.setItem(TOKEN_KEY, token);
+	} catch {}
+	if (tokenFromAddress() !== token) {
+		const rest = location.hash.replace(/^#/, "").split("&").filter((p) => p && !p.startsWith("key="));
+		history.replaceState(history.state, "", location.pathname + location.search + "#" + ["key=" + encodeURIComponent(token), ...rest].join("&"));
 	}
 }
 
@@ -46,31 +77,70 @@ export async function unlock(password: string): Promise<boolean> {
 	});
 	if (!res.ok) return false;
 	const { token } = (await res.json()) as { token: string };
-	try {
-		localStorage.setItem(TOKEN_KEY, token);
-	} catch {}
+	keep(token);
+	window.dispatchEvent(new Event("my-celeste-unlocked"));
 	return true;
 }
 
-function forget() {
-	try {
-		localStorage.removeItem(TOKEN_KEY);
-	} catch {}
+// put the key back in the address on every load, so the address bar always
+// holds the bookmarkable link
+queueMicrotask(() => readToken());
+
+let locked = false;
+export const isLocked = () => locked;
+
+// test links only: break the key, to test that it comes back from the address
+if (/^test/.test(new URLSearchParams(location.search).get("mods") || "")) {
+	const t = ((globalThis as any).__myCeleste ||= {});
+	t.breakKey = (alsoAddress: boolean) => {
+		memoryToken = "wrong";
+		try {
+			localStorage.setItem(TOKEN_KEY, "wrong");
+		} catch {}
+		if (alsoAddress) history.replaceState(history.state, "", location.pathname + location.search + "#key=wrong");
+	};
+	t.keyState = () => ({ address: tokenFromAddress()?.slice(0, 6), stored: localStorage.getItem(TOKEN_KEY)?.slice(0, 6), locked });
+	t.cloudCheck = async () => {
+		try {
+			await call("session?scope=test");
+			return "ok";
+		} catch (e) {
+			return String(e);
+		}
+	};
 }
 
 export async function call(path: string, init: RequestInit = {}): Promise<Response> {
-	const headers = new Headers(init.headers);
-	const token = readToken();
-	if (token) headers.set("Authorization", "Bearer " + token);
-	const res = await fetch(API_BASE + "/api/" + path, { ...init, headers });
-	if (res.status === 401) {
-		forget();
-		throw new LockedError();
+	for (let attempt = 0; ; attempt++) {
+		const headers = new Headers(init.headers);
+		const token = readToken();
+		if (token) headers.set("Authorization", "Bearer " + token);
+		const res = await fetch(API_BASE + "/api/" + path, { ...init, headers });
+		if (res.status === 401) {
+			// the address holds another key: use that one
+			const fromAddress = tokenFromAddress();
+			if (fromAddress && fromAddress !== token) {
+				keep(fromAddress);
+				continue;
+			}
+			// maybe a one-off refusal: try again a little later
+			if (attempt < 2) {
+				await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
+				continue;
+			}
+			if (!locked) {
+				locked = true;
+				console.error("[saves] the cloud refused the access key 3 times; asking for the password");
+				window.dispatchEvent(new Event("my-celeste-locked"));
+			}
+			throw new LockedError();
+		}
+		locked = false;
+		if (!res.ok) {
+			throw new Error(`Storage error ${res.status}: ${await res.text()}`);
+		}
+		return res;
 	}
-	if (!res.ok) {
-		throw new Error(`Storage error ${res.status}: ${await res.text()}`);
-	}
-	return res;
 }
 
 // --- base64 helpers ----------------------------------------------------------

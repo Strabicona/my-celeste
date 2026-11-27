@@ -42,10 +42,32 @@ async function flush() {
 			body: JSON.stringify({ entries }),
 			keepalive: true,
 		});
+		try {
+			localStorage.removeItem(HELD_KEY);
+		} catch {}
 	} catch {
-		// not logged in yet, or offline: nothing to do
+		// offline or locked: keep them and try again later (27 Nov 2026; they
+		// used to be dropped, which hid why saves were failing)
+		queue.unshift(...entries.slice(-300));
+		queue.splice(300);
+		try {
+			localStorage.setItem(HELD_KEY, JSON.stringify(queue));
+		} catch {}
+		if (!timer) timer = setTimeout(flush, 30000);
 	}
 }
+
+// reports held back by an earlier page (offline or locked then)
+const HELD_KEY = "my-celeste-held-reports";
+try {
+	const held = JSON.parse(localStorage.getItem(HELD_KEY) || "[]");
+	if (Array.isArray(held) && held.length) {
+		queue.push(...held.slice(-300));
+		setTimeout(() => {
+			if (!timer) timer = setTimeout(flush, 100);
+		}, 5000);
+	}
+} catch {}
 
 // save problems have their own, larger budget: the general one (40) is used up
 // by the startup messages, which hid every "sync failed" (found 19 Nov 2026)

@@ -10,6 +10,7 @@ import { importSaveFiles, nudgeSaveSync, syncNow } from "./savesync";
 import { gameEvents } from "./game/dotnet";
 import { setupRelaunch } from "./relaunch";
 import { cleanNow } from "./cleanup";
+import "./unlockbox";
 import { Settings } from "./settings";
 
 import iconPlayArrow from "@ktibow/iconset-material-symbols/play-arrow";

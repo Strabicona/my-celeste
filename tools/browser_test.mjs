@@ -217,6 +217,33 @@ for (run of RUNS) {
 			fs.writeFileSync(`${OUT}/results.json`, JSON.stringify(results, null, 1));
 			continue;
 		}
+		// 27 Nov 2026: the access key is lost -> taken back from the address;
+		// no key anywhere -> the password box over the game
+		if (run === "key") {
+			r.before = await page.evaluate(() => globalThis.__myCeleste.keyState());
+			await page.evaluate(() => globalThis.__myCeleste.breakKey(false));
+			r.recovered = await page.evaluate(async () => await globalThis.__myCeleste.cloudCheck());
+			r.afterRecover = await page.evaluate(() => globalThis.__myCeleste.keyState());
+			await page.evaluate(() => globalThis.__myCeleste.breakKey(true));
+			r.lockedCheck = await page.evaluate(async () => await globalThis.__myCeleste.cloudCheck());
+			await sleep(500);
+			r.boxShown = await page.evaluate(() => [...document.querySelectorAll("form")].some((f) => f.style.display === "flex" && f.querySelector('input[type="password"]')));
+			await page.screenshot({ path: `${OUT}/key-box.png` });
+			const input = await page.$('form input[type="password"]');
+			if (input) {
+				await input.type(PASSWORD);
+				await page.keyboard.press("Enter");
+				await sleep(4000);
+			}
+			r.afterBox = await page.evaluate(() => globalThis.__myCeleste.keyState());
+			r.boxHidden = await page.evaluate(() => ![...document.querySelectorAll("form")].some((f) => f.style.display === "flex" && f.querySelector('input[type="password"]')));
+			r.finalCheck = await page.evaluate(async () => await globalThis.__myCeleste.cloudCheck());
+			r.gameStillRunning = (await state()).scene.managedMB > 0;
+			log("key:", JSON.stringify(r));
+			results[run] = r;
+			fs.writeFileSync(`${OUT}/results.json`, JSON.stringify(results, null, 1));
+			continue;
+		}
 		// 17 Nov 2026: another computer takes over -> this one stops and offers Play here
 		if (run === "takeover") {
 			const seen2 = consoleLines.length;

@@ -250,7 +250,7 @@ async function syncOnce(urgent = false, keepalive = false) {
 		console.error(`[saves] sync failed (${failures} in a row):`, e);
 		// a single failure is retried in 5 s; the red warning only shows when
 		// it keeps failing (or the password is needed, which never fixes itself)
-		if (e instanceof LockedError) cloudState.error = "Password needed again, reload the page";
+		if (e instanceof LockedError) cloudState.error = "Type the password in the box to keep sending saves";
 		else if (failures >= 2) cloudState.error = String(e);
 		if (failures === 1) setTimeout(() => syncOnce(true), 5000);
 	} finally {

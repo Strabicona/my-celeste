@@ -50,6 +50,80 @@ SOUND_MODS = {
 }
 LAYOUT = 2  # bump when the pack's layout changes, so packs are rebuilt
 
+# The Everest the browser game runs (the "everest" pack, built from the patched
+# game). A mod whose newest version needs a newer Everest would not load, and
+# neither would every mod that needs it: on 27 Nov 2026 MaxHelpingHand 1.40.12
+# (needs Everest 1.6696) silently took Strawberry Jam down. Such mods now get
+# their newest older version that fits (see fit_everest).
+EVEREST_RUNNING = 6662
+
+
+def vtuple(v):
+    return tuple(int(x) for x in re.findall(r"\d+", str(v))[:4])
+
+
+def everest_needed(deps):
+    for d in deps or []:
+        if d.get("Name") in ("Everest", "EverestCore"):
+            t = vtuple(d.get("Version"))
+            return t[1] if len(t) > 1 else 0
+    return 0
+
+
+def zip_everest_yaml(data, name):
+    import io
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        for n in z.namelist():
+            if n.lower() in ("everest.yaml", "everest.yml"):
+                for entry in yaml.safe_load(z.read(n).decode("utf-8-sig")) or []:
+                    if entry.get("Name") == name:
+                        return entry
+    return None
+
+
+def fit_everest(mods, graph):
+    """Swaps mods that need a newer Everest for their newest older file that fits."""
+    needing = [n for n in mods if everest_needed((graph.get(n) or {}).get("Dependencies")) > EVEREST_RUNNING]
+    if not needing:
+        return mods
+    search = yaml.safe_load(get("https://maddie480.ovh/celeste/mod_search_database.yaml"))
+    for name in needing:
+        info = mods[name]
+        page = next((m for m in search if any(f.get("URL") == info["URL"] for f in m.get("Files") or [])), None)
+        if not page:
+            raise SystemExit(f"{name} {info.get('Version')} needs a newer Everest and its older files were not found")
+        files = sorted((f for f in page["Files"] if f.get("URL") != info["URL"] and f.get("HasEverestYaml")), key=lambda f: -f.get("CreatedDate", 0))
+        chosen = None
+        for f in files:
+            try:
+                data = get(f["URL"])
+            except Exception:  # noqa: BLE001
+                continue
+            entry = zip_everest_yaml(data, name)
+            if entry and everest_needed(entry.get("Dependencies")) <= EVEREST_RUNNING:
+                chosen = (f, entry, data)
+                break
+        if not chosen:
+            raise SystemExit(f"{name}: no version found that runs on Everest 1.{EVEREST_RUNNING}")
+        f, entry, data = chosen
+        print(f"  {name}: {info.get('Version')} needs a newer Everest than 1.{EVEREST_RUNNING}; using {entry.get('Version')} instead")
+        mods[name] = {
+            "Version": str(entry.get("Version")),
+            "URL": f["URL"],
+            "MirrorName": f.get("MirrorName"),
+            "xxHash": [xxhash.xxh64(data).hexdigest()],
+            "Size": len(data),
+        }
+        # mods that need a newer version of it than the one we can use
+        for other in mods:
+            for d in (graph.get(other) or {}).get("Dependencies") or []:
+                if d.get("Name") == name and vtuple(d.get("Version")) > vtuple(entry.get("Version")):
+                    raise SystemExit(f"{other} needs {name} {d.get('Version')}, but only {entry.get('Version')} runs on our Everest")
+        for d in entry.get("Dependencies") or []:
+            if d.get("Name") not in mods and d.get("Name") not in NOT_MODS:
+                print(f"  warning: {name} {entry.get('Version')} needs {d.get('Name')}, which is not in the pack")
+    return mods
+
 
 def get(url, tries=5, timeout=300):
     for attempt in range(tries):
@@ -202,7 +276,7 @@ def main():
     updates = yaml.safe_load(get("https://maddie480.ovh/celeste/everest_update.yaml"))
     graph = yaml.safe_load(get("https://maddie480.ovh/celeste/mod_dependency_graph.yaml"))
     for pack, roots in PACKS.items():
-        mods = closure(roots, updates, graph)
+        mods = fit_everest(closure(roots, updates, graph), graph)
         manifest = [[n, m.get("Version"), (m.get("xxHash") or [""])[0]] for n, m in mods.items()]
         version = "m" + hashlib.sha1(json.dumps([LAYOUT, manifest]).encode()).hexdigest()[:12]
         total = sum(m.get("Size") or 0 for m in mods.values())

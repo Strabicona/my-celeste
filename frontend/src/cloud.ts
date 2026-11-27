@@ -89,6 +89,47 @@ queueMicrotask(() => readToken());
 let locked = false;
 export const isLocked = () => locked;
 
+// tell the cloud why a request was refused (27 Nov 2026), through the one
+// endpoint that needs no key; at most 20 notes per page load
+let lockNotes = 0;
+const pageStart = Date.now();
+let unlockedAt = 0;
+window.addEventListener("my-celeste-unlocked", () => (unlockedAt = Date.now()));
+function lockReport(path: string, init: RequestInit, token: string | null, attempt: number, res: Response) {
+	if (lockNotes++ >= 20) return;
+	res
+		.clone()
+		.text()
+		.catch(() => "?")
+		.then((body) => {
+			let stored: string | null = null;
+			try {
+				stored = localStorage.getItem(TOKEN_KEY);
+			} catch {}
+			const note = {
+				path: path.slice(0, 80),
+				method: init.method || "GET",
+				keepalive: !!init.keepalive,
+				attempt,
+				usedKey: token ? token.slice(0, 6) : "none",
+				memoryKey: memoryToken ? memoryToken.slice(0, 6) : "none",
+				storedKey: stored ? stored.slice(0, 6) : "none",
+				addressKey: tokenFromAddress()?.slice(0, 6) || "none",
+				answer: body.slice(0, 100),
+				address: location.host + location.pathname,
+				build: (import.meta.env.VITE_BUILD_ID || "").slice(0, 7),
+				secondsSinceLoad: Math.round((Date.now() - pageStart) / 1000),
+				secondsSinceUnlock: unlockedAt ? Math.round((Date.now() - unlockedAt) / 1000) : -1,
+				hidden: document.hidden,
+				serviceWorker: !!navigator.serviceWorker?.controller,
+			};
+			const headers: Record<string, string> = { "Content-Type": "text/plain" };
+			if (token) headers.Authorization = "Bearer " + token;
+			return fetch(API_BASE + "/api/lockreport", { method: "POST", headers, body: JSON.stringify(note) });
+		})
+		.catch(() => {});
+}
+
 // test links only: break the key, to test that it comes back from the address
 if (/^test/.test(new URLSearchParams(location.search).get("mods") || "")) {
 	const t = ((globalThis as any).__myCeleste ||= {});
@@ -117,6 +158,16 @@ export async function call(path: string, init: RequestInit = {}): Promise<Respon
 		if (token) headers.set("Authorization", "Bearer " + token);
 		const res = await fetch(API_BASE + "/api/" + path, { ...init, headers });
 		if (res.status === 401) {
+			lockReport(path, init, token, attempt, res);
+			// this browser holds another key (typed in another tab): use it
+			let stored: string | null = null;
+			try {
+				stored = localStorage.getItem(TOKEN_KEY);
+			} catch {}
+			if (stored && stored !== token && stored !== "wrong") {
+				memoryToken = stored;
+				continue;
+			}
 			// the address holds another key: use that one
 			const fromAddress = tokenFromAddress();
 			if (fromAddress && fromAddress !== token) {

@@ -175,6 +175,29 @@ export const onRequest = async (ctx: Ctx): Promise<Response> => {
 			}
 			return withCors(request, json({ token }));
 		}
+		// why a page got locked out (27 Nov 2026). Works without the key, on
+		// purpose: a locked page cannot send its normal reports. Takes only a
+		// short note (no saves, no keys: the page sends the first 6 characters
+		// of the keys it has) and keeps the last 50.
+		if (url.pathname === "/api/lockreport" && request.method === "POST") {
+			const text = (await request.text()).slice(0, 1500);
+			const b0 = bearer(request);
+			const note = {
+				time: new Date().toISOString(),
+				origin: request.headers.get("Origin") || "",
+				sentKey: b0 ? b0.slice(0, 6) : "none",
+				rightKey: token.slice(0, 6),
+				cookie: readCookie(request, COOKIE) ? "yes" : "no",
+				page: text,
+			};
+			const row = await env.DB0.prepare("SELECT value FROM meta WHERE key = 'lockreports'").first<{ value: string }>();
+			const list = row ? JSON.parse(row.value) : [];
+			list.push(note);
+			await env.DB0.prepare("INSERT INTO meta (key, value) VALUES ('lockreports', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+				.bind(JSON.stringify(list.slice(-50)))
+				.run();
+			return withCors(request, new Response(null, { status: 204 }));
+		}
 		// either the key sent by the page or the login cookie may let it in
 		// (a stale key no longer hides a good cookie; 27 Nov 2026)
 		const b = bearer(request);

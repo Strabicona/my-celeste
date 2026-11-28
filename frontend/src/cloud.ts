@@ -157,6 +157,12 @@ export async function call(path: string, init: RequestInit = {}): Promise<Respon
 		const token = readToken();
 		if (token) headers.set("Authorization", "Bearer " + token);
 		const res = await fetch(API_BASE + "/api/" + path, { ...init, headers });
+		if (res.status === 401 && init.keepalive) {
+			// a background request (page closing / hidden) can lose the key on
+			// the GitHub address; send it again the normal way, never lock for it
+			init = { ...init, keepalive: false };
+			continue;
+		}
 		if (res.status === 401) {
 			lockReport(path, init, token, attempt, res);
 			// this browser holds another key (typed in another tab): use it

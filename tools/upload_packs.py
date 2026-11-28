@@ -34,8 +34,8 @@ UA = "my-celeste-pack-uploader"
 PACKS = {
     # SpeedrunTool: exact save states while playing (asked 11 Nov 2026)
     # Cateline (cat-ear bangs) replaced foxhair (Bangs Only) on 12 Nov 2026 (asked)
-    "mods-sj": ["StrawberryJam2021", "Cateline", "SpeedrunTool"],
-    "mods-ds": ["Monika's D-Sides", "Cateline", "SpeedrunTool"],
+    "mods-sj": ["StrawberryJam2021", "Cateline", "SpeedrunTool", "StaminaMeter"],
+    "mods-ds": ["Monika's D-Sides", "Cateline", "SpeedrunTool", "StaminaMeter"],
 }
 NOT_MODS = {"Everest", "EverestCore", "Celeste"}
 

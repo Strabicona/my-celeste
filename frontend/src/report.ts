@@ -40,7 +40,9 @@ async function flush() {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ entries }),
-			keepalive: true,
+			// no keepalive: on the GitHub address a keepalive request reaches
+			// the cloud without the key, which locked the page (28 Nov 2026);
+			// unsent reports are held and resent anyway
 		});
 		try {
 			localStorage.removeItem(HELD_KEY);

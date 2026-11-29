@@ -5,7 +5,12 @@
 //   ?mods=dsides          Monika's D-Sides
 //   ?mods=sj-nosound      Strawberry Jam, no sound
 //   ?mods=dsides-nosound  D-Sides, no sound
-//   ?mods=plain           plain Celeste: no Everest, no mods, the original save
+//   ?mods=plain           plain Celeste: Everest without mods
+//
+// Since 29 Nov 2026 every link (with or without sound, Strawberry Jam, D-Sides,
+// plain) uses ONE save, "all~" (tools/merge_saves.py merged the three older
+// ones; they stay online untouched). Plain Celeste now runs with Everest:
+// without it the game would drop the mod chapters' progress when it saves.
 //   ?mods=test            hidden test link: D-Sides without sound, with its own
 //                         throwaway saves ("test~"), never Afonso's (12 Nov 2026)
 //   ?mods=testsj          the same for Strawberry Jam without sound ("tsj~")
@@ -14,19 +19,20 @@ export type ProfileId = "sj" | "ds" | "sjq" | "dsq" | "plain" | "test" | "testsj
 export type Profile = {
 	id: ProfileId;
 	label: string;
-	pack: "mods-sj" | "mods-ds" | null; // null: plain Celeste, no Everest, no mods
+	pack: "mods-sj" | "mods-ds" | null; // null: no mods
+	// false: the original game without Everest (no link uses this any more)
+	everest?: boolean;
 	noSound: boolean;
 	// online save names are "<savePrefix>0.celeste", "<savePrefix>settings.celeste", ...
 	savePrefix: string;
 };
 
 export const PROFILES: Record<ProfileId, Profile> = {
-	sj: { id: "sj", label: "Strawberry Jam", pack: "mods-sj", noSound: false, savePrefix: "sj~" },
-	ds: { id: "ds", label: "D-Sides", pack: "mods-ds", noSound: false, savePrefix: "ds~" },
-	sjq: { id: "sjq", label: "Strawberry Jam", pack: "mods-sj", noSound: true, savePrefix: "sj~" },
-	dsq: { id: "dsq", label: "D-Sides", pack: "mods-ds", noSound: true, savePrefix: "ds~" },
-	// your original save (from before the mods), without Everest
-	plain: { id: "plain", label: "Plain Celeste", pack: null, noSound: false, savePrefix: "" },
+	sj: { id: "sj", label: "Strawberry Jam", pack: "mods-sj", noSound: false, savePrefix: "all~" },
+	ds: { id: "ds", label: "D-Sides", pack: "mods-ds", noSound: false, savePrefix: "all~" },
+	sjq: { id: "sjq", label: "Strawberry Jam", pack: "mods-sj", noSound: true, savePrefix: "all~" },
+	dsq: { id: "dsq", label: "D-Sides", pack: "mods-ds", noSound: true, savePrefix: "all~" },
+	plain: { id: "plain", label: "Plain Celeste", pack: null, everest: true, noSound: false, savePrefix: "all~" },
 	test: { id: "test", label: "Test (throwaway saves)", pack: "mods-ds", noSound: true, savePrefix: "test~" },
 	testsj: { id: "testsj", label: "Test SJ (throwaway saves)", pack: "mods-sj", noSound: true, savePrefix: "tsj~" },
 };

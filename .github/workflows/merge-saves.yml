@@ -1,0 +1,25 @@
+name: Merge the saves into one
+
+# One time (29 Nov 2026): builds the shared "all~" save from the plain,
+# Strawberry Jam and D-Sides saves (tools/merge_saves.py). Refuses to run when
+# "all~" saves already exist. Started by hand. Prints only a summary.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install lxml
+      - name: Merge
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: python tools/merge_saves.py

@@ -150,7 +150,9 @@ public static partial class CelesteLoader
 
     // test links: which game inputs are held right now
     [JSExport]
-    internal static string TestRafaInputs()
+    internal static Task<string> TestRafaInputs() => Task.FromResult(RafaInputsNow());
+
+    static string RafaInputsNow()
     {
         try
         {

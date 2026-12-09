@@ -35,6 +35,7 @@ import {
 	uploadPack,
 } from "./cloudpacks";
 import { linkFor, profile, PROFILES } from "./profile";
+import { rafa, toggleRafa } from "./rafa";
 import { report } from "./report";
 import { wipeAndRestart, wipedRecently } from "./wipe";
 import { downloadGame, gameKey, localGameVersion, removeLocalGame, uploadGame } from "./cloudgame";
@@ -378,7 +379,7 @@ const CloudIntro: Component<
 			{$if(
 				use(this.locked, (l) => !l && !profile),
 				<div class="step">
-					<p>Pick what to play. Each link keeps its own save.</p>
+					<p>Pick what to play. Every link shares one save.</p>
 					<Button type="primary" icon="left" disabled={false} on:click={() => location.assign(linkFor("sj"))}>
 						<Icon icon={iconFolderZip} />
 						{PROFILES.sj.label}
@@ -399,6 +400,10 @@ const CloudIntro: Component<
 					<Button type="normal" icon="left" disabled={false} on:click={() => location.assign(linkFor("plain"))}>
 						<Icon icon={iconFolderZip} />
 						Plain Celeste (no mods)
+					</Button>
+					<p>Controls (F9 switches them while playing):</p>
+					<Button type="normal" icon="none" disabled={false} on:click={() => toggleRafa()}>
+						{use(rafa.on, (x) => (x ? "Rafa controls: ON" : "Rafa controls: OFF"))}
 					</Button>
 				</div>
 			)}

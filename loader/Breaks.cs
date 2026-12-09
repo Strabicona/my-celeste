@@ -78,7 +78,7 @@ public static partial class CelesteLoader
     static void AtBreak(string why)
     {
         if (why == "death") { deaths++; lastDeathMs = NowMs; }
-        if (why == "room loaded") { RoomLoaded(); return; }
+        if (why == "room loaded") { RoomLoaded(); RafaCheck(); return; }
         if (why == "room") rooms++;
         if (!breaksOn) return;
         try

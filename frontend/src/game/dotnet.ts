@@ -696,6 +696,12 @@ export async function cleanMemoryNow(): Promise<string> {
 	return exports.CelesteLoader.CleanNow();
 }
 
+// Rafa's keys on the spot (loader/Rafa.cs)
+export async function setRafaControls(on: boolean): Promise<string> {
+	if (!exports?.CelesteLoader?.SetRafa) return "not available yet";
+	return exports.CelesteLoader.SetRafa(on);
+}
+
 // clean-ups at deaths and room changes (loader/Breaks.cs). Test links may set
 // ?due=MB and ?pausedue=MB.
 function startBreaks() {
@@ -707,6 +713,7 @@ function startBreaks() {
 		(r: string) => console.log("[gc] breaks " + r),
 		(e: unknown) => console.warn("[gc] breaks could not start:", e)
 	);
+	if (testing) (globalThis as any).__rafaInputs = () => exports.CelesteLoader.TestRafaInputs();
 	if (testing) Object.assign(((globalThis as any).__myCeleste ||= {}), { die: () => exports.CelesteLoader.TestDie(), wasmMB: () => wasmMemoryMB(), cleanNow: () => exports.CelesteLoader.CleanNow() });
 }
 
@@ -735,6 +742,7 @@ export async function play() {
 
 	const after = performance.now();
 	console.debug(`Init : ${(after - before).toFixed(2)}ms`);
+	window.dispatchEvent(new Event("my-celeste-game-started"));
 	gameState.initting = false;
 
 	await exports.CelesteLoader.MainLoop();

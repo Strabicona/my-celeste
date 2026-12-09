@@ -10,6 +10,7 @@ import { importSaveFiles, nudgeSaveSync, syncNow } from "./savesync";
 import { gameEvents } from "./game/dotnet";
 import { setupRelaunch } from "./relaunch";
 import { cleanNow } from "./cleanup";
+import { rafa, toggleRafa } from "./rafa";
 import "./unlockbox";
 import { Settings } from "./settings";
 
@@ -531,10 +532,10 @@ const TopBar: Component<
 				<section>
 					<h3>Mods</h3>
 					<div class="row">
-						<Button on:click={() => switchMods("sj")} icon="none" type={pick(profile?.id === "sj")} disabled={false} title="Strawberry Jam (own save)">
+						<Button on:click={() => switchMods("sj")} icon="none" type={pick(profile?.id === "sj")} disabled={false} title="Strawberry Jam">
 							{PROFILES.sj.label}
 						</Button>
-						<Button on:click={() => switchMods("ds")} icon="none" type={pick(profile?.id === "ds")} disabled={false} title="D-Sides (own save)">
+						<Button on:click={() => switchMods("ds")} icon="none" type={pick(profile?.id === "ds")} disabled={false} title="D-Sides">
 							{PROFILES.ds.label}
 						</Button>
 					</div>
@@ -547,10 +548,20 @@ const TopBar: Component<
 							{PROFILES.dsq.label}
 						</Button>
 					</div>
-					<div class="status">Plain Celeste (no Everest, no mods, your original save)</div>
+					<div class="status">Plain Celeste (no mods, same save)</div>
 					<div class="row">
 						<Button on:click={() => switchMods("plain")} icon="none" type={pick(profile?.id === "plain")} disabled={false} title="Plain Celeste">
 							{PROFILES.plain.label}
+						</Button>
+					</div>
+				</section>
+
+				<section>
+					<h3>Controls</h3>
+					<div class="status">Rafa: Jump Space/V, move arrows, climb Z, dash X, demo dash C. Switches on the spot (F9 while playing).</div>
+					<div class="row">
+						<Button on:click={() => toggleRafa()} icon="none" type="normal" disabled={false} title="Rafa's keys: Jump Space/V, move arrows, climb Z, dash X, demo dash C (also F9 while playing)">
+							{use(rafa.on, (x) => (x ? "Rafa controls: ON" : "Rafa controls: OFF"))}
 						</Button>
 					</div>
 				</section>

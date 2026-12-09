@@ -205,6 +205,36 @@ for (run of RUNS) {
 			fs.writeFileSync(`${OUT}/results.json`, JSON.stringify(results, null, 1));
 			continue;
 		}
+		// 9 Dec 2026: Rafa's keys switched on the spot, inside a level
+		if (run === "rafa") {
+			await enter(MAP_A);
+			await page.bringToFront();
+			const held = async (key) => {
+				await page.keyboard.down(key);
+				await sleep(400);
+				const v = await page.evaluate(() => globalThis.__myCeleste.rafaInputs());
+				await page.keyboard.up(key);
+				await sleep(200);
+				return v;
+			};
+			const keys = ["Space", "KeyV", "KeyX", "KeyZ", "KeyC", "ArrowLeft", "ArrowUp"];
+			const sample = async () => {
+				const o = {};
+				for (const k of keys) o[k] = await held(k);
+				return o;
+			};
+			r.before = await sample();
+			r.switchOn = await page.evaluate(async () => await globalThis.__myCeleste.rafa(true));
+			r.on = await sample();
+			r.switchOff = await page.evaluate(async () => await globalThis.__myCeleste.rafa(false));
+			r.off = await sample();
+			r.rafaLines = consoleLines.filter((l) => l.startsWith("[rafa]"));
+			await page.screenshot({ path: `${OUT}/${run}-level.png` });
+			log("rafa", JSON.stringify(r, null, 1));
+			results[run] = r;
+			fs.writeFileSync(`${OUT}/results.json`, JSON.stringify(results, null, 1));
+			continue;
+		}
 		// 18 Nov 2026: clean-ups at breaks: measure ("measure" = old settings)
 		if (run === "measure" || run === "breaks") {
 			r.gcSettings = consoleLines.filter((l) => l.startsWith("[gc] settings") || l.startsWith("[gc] breaks")).slice(-2);

@@ -205,6 +205,14 @@ for (run of RUNS) {
 			fs.writeFileSync(`${OUT}/results.json`, JSON.stringify(results, null, 1));
 			continue;
 		}
+		// 11 Dec 2026: saves too big for one stored value
+		if (run === "bigsave") {
+			r.bigSaves = await page.evaluate(async () => await globalThis.__myCeleste.bigSaves()).catch((e) => "failed: " + e.message);
+			log("big saves", JSON.stringify(r.bigSaves, null, 1));
+			results[run] = r;
+			fs.writeFileSync(`${OUT}/results.json`, JSON.stringify(results, null, 1));
+			continue;
+		}
 		// 9 Dec 2026: Rafa's keys switched on the spot, inside a level
 		if (run === "rafa") {
 			await enter(MAP_A);

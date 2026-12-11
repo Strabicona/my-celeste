@@ -245,14 +245,42 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
 				.bind(name)
 				.first<{ data: string }>();
 			if (!row) return json({ error: "not found" }, 404);
-			return new Response(row.data, {
+			let data = row.data;
+			// a save sent in parts (11 Dec 2026): "parts:<n>:<first part>"
+			const m = /^parts:(\d+):/.exec(data);
+			if (m) {
+				const rest = await db
+					.prepare("SELECT idx, data FROM save_parts WHERE name = ? AND idx < ? ORDER BY idx")
+					.bind(name, Number(m[1]))
+					.all<{ idx: number; data: string }>();
+				if (rest.results.length !== Number(m[1]) - 1) return json({ error: "parts missing" }, 500);
+				data = data.slice(m[0].length) + rest.results.map((r) => r.data).join("");
+			}
+			return new Response(data, {
 				headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" },
 			});
 		}
 		if (req.method === "PUT") {
-			const data = await req.text(); // base64
+			let data = await req.text(); // base64, or "gz:" + base64
 			if (data.length > MAX_TEXT) return json({ error: "too big" }, 413);
 			const now = Date.now();
+			// parts 1.. of a big save: stored aside, before the first part
+			const part = Number(url.searchParams.get("part") || 0);
+			if (part > 0) {
+				if (!Number.isInteger(part) || part > 50) return json({ error: "bad part" }, 400);
+				await db
+					.prepare(
+						"INSERT INTO save_parts (name, idx, data) VALUES (?, ?, ?) ON CONFLICT(name, idx) DO UPDATE SET data = excluded.data"
+					)
+					.bind(name, part, data)
+					.run();
+				return json({ name, part });
+			}
+			const parts = Number(url.searchParams.get("parts") || 0);
+			if (parts > 1) {
+				if (!Number.isInteger(parts) || parts > 51) return json({ error: "bad parts" }, 400);
+				data = `parts:${parts}:` + data;
+			}
 			// keep the previous version as a backup, then keep only the newest 3
 			await db.batch([
 				db

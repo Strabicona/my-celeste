@@ -232,12 +232,23 @@ async function syncOnce(urgent = false, keepalive = false) {
 		if (!(await stillPlaying())) return;
 
 		cloudState.syncing = true;
+		// one file failing no longer stops the others (11 Dec 2026: one
+		// oversized file kept every save after it from going up for hours)
+		let firstError: unknown = null;
+		const failed: string[] = [];
 		for (const [name, file] of pending) {
-			const snap = await readFileRetry(file.handle);
-			await putSave(PREFIX + name, snap.bytes, keepalive);
-			synced.set(name, { size: snap.size, lastModified: snap.lastModified });
-			console.log(`[saves] sent ${name} to the cloud`);
+			try {
+				const snap = await readFileRetry(file.handle);
+				await putSave(PREFIX + name, snap.bytes, keepalive);
+				synced.set(name, { size: snap.size, lastModified: snap.lastModified });
+				console.log(`[saves] sent ${name} to the cloud`);
+			} catch (e) {
+				if (e instanceof LockedError) throw e;
+				firstError ??= e;
+				failed.push(`${name} (${file.size} bytes)`);
+			}
 		}
+		if (firstError) throw new Error(`could not send ${failed.join(", ")}: ${firstError}`);
 		cloudState.waiting = 0;
 		cloudState.lastSaved = new Date().toLocaleTimeString([], {
 			hour: "2-digit",

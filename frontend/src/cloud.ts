@@ -230,8 +230,33 @@ export async function listSaves(): Promise<CloudSave[]> {
 	return (await call("saves")).json();
 }
 
+// Save files are sent shrunk (gzip, marked "gz:") since 11 Dec 2026: a
+// Strawberry Jam helper save (CollabUtils2, one snapshot per map visited) grew
+// past the cloud's limit for one stored value. Older saves (plain base64)
+// still load. A file still too big after shrinking is sent in parts.
+const GZ = "gz:";
+const PART_CHARS = 1_900_000; // the cloud takes up to 1,950,000 per value
+
+async function gzip(data: Uint8Array): Promise<Uint8Array> {
+	const s = new Blob([data as BlobPart]).stream().pipeThrough(new CompressionStream("gzip"));
+	return new Uint8Array(await new Response(s).arrayBuffer());
+}
+async function gunzip(data: Uint8Array): Promise<Uint8Array> {
+	const s = new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream("gzip"));
+	return new Uint8Array(await new Response(s).arrayBuffer());
+}
+
+export async function packSave(data: Uint8Array): Promise<string> {
+	if (data.length < 16_000 || typeof CompressionStream === "undefined") return toBase64(data);
+	return GZ + toBase64(await gzip(data));
+}
+export async function unpackSave(text: string): Promise<Uint8Array> {
+	if (text.startsWith(GZ)) return gunzip(fromBase64(text.slice(GZ.length)));
+	return fromBase64(text);
+}
+
 export async function getSave(name: string): Promise<Uint8Array> {
-	return fromBase64(await (await call("saves/" + encodeURIComponent(name))).text());
+	return unpackSave(await (await call("saves/" + encodeURIComponent(name))).text());
 }
 
 export async function putSave(
@@ -239,12 +264,21 @@ export async function putSave(
 	data: Uint8Array,
 	keepalive = false
 ): Promise<CloudSave> {
-	const body = toBase64(data);
+	const packed = await packSave(data);
+	// too big even shrunk: the parts after the first go up first, then the
+	// first part with the count, which makes the new version the current one
+	const parts: string[] = [];
+	for (let i = 0; i < packed.length; i += PART_CHARS) parts.push(packed.slice(i, i + PART_CHARS));
+	for (let i = 1; i < parts.length; i++) await putSaveText(name, parts[i], false, `?part=${i}`);
+	return putSaveText(name, parts[0], keepalive, parts.length > 1 ? `?parts=${parts.length}` : "");
+}
+
+async function putSaveText(name: string, body: string, keepalive: boolean, query: string): Promise<CloudSave> {
 	// retried like the game pieces: one dropped request no longer means a
 	// failed save (19 Nov 2026)
 	for (let attempt = 0; ; attempt++) {
 		try {
-			const res = await call("saves/" + encodeURIComponent(name), {
+			const res = await call("saves/" + encodeURIComponent(name) + query, {
 				method: "PUT",
 				headers: { "Content-Type": "text/plain" },
 				body,
@@ -256,6 +290,40 @@ export async function putSave(
 			await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
 		}
 	}
+}
+
+// test links only: big saves go up and come back unchanged (11 Dec 2026)
+if (/^test/.test(new URLSearchParams(location.search).get("mods") || "")) {
+	((globalThis as any).__myCeleste ||= {}).bigSaves = async () => {
+		const out: Record<string, string> = {};
+		const roundTrip = async (label: string, name: string, data: Uint8Array) => {
+			try {
+				const packed = await packSave(data);
+				await putSave(name, data);
+				const back = await getSave(name);
+				const same = back.length === data.length && back.every((b, i) => b === data[i]);
+				out[label] = `${data.length} bytes -> sent ${packed.length} chars in ${Math.ceil(packed.length / PART_CHARS)} part(s), came back ${same ? "identical" : "DIFFERENT"}`;
+			} catch (e) {
+				out[label] = "failed: " + e;
+			}
+		};
+		// the real Strawberry Jam helper save, doubled (bigger than today's)
+		const cu = await getSave("tsj~0-modsave-CollabUtils2.celeste");
+		const doubled = new Uint8Array(cu.length * 2);
+		doubled.set(cu);
+		doubled.set(cu, cu.length);
+		await roundTrip("collab doubled", "test~bigcollab.celeste", doubled);
+		// something that cannot shrink: random bytes, 3 MB
+		const rnd = new Uint8Array(3_000_000);
+		for (let i = 0; i < rnd.length; i += 65536) crypto.getRandomValues(rnd.subarray(i, i + 65536));
+		await roundTrip("random 3 MB", "test~bigrandom.celeste", rnd);
+		// a small one still plain
+		await roundTrip("small", "test~small.celeste", new TextEncoder().encode("hello"));
+		// an old-style (plain) save still loads
+		const old = await getSave("tsj~settings.celeste");
+		out["old plain save"] = `${old.length} bytes, starts ${new TextDecoder().decode(old.slice(0, 5))}`;
+		return out;
+	};
 }
 
 // --- game archive ------------------------------------------------------------

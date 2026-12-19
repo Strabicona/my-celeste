@@ -66,6 +66,72 @@ PINNED = {
 }
 
 
+# methods emptied in a mod's DLL before it goes into a pack (the method returns
+# at once). 19 Dec 2026: GravityHelper's support for BounceHelper changes
+# BounceHelper's code while a level loads; in the browser that change
+# (WasmDetourFactory) froze the game every time his save resumed inside SJ's
+# "Vamp". Only maps mixing both mods lose that gravity+bounce behaviour.
+EMPTIED = {
+    "GravityHelper": [("Celeste.Mod.GravityHelper.ThirdParty", "BounceHelperModSupport", "Load")],
+}
+
+
+def empty_methods(dll, targets):
+    """Return the DLL with each (namespace, type, method) body replaced by ret."""
+    import dnfile
+
+    pe = dnfile.dnPE(data=dll)
+    md = pe.net.mdtables
+    types = list(md.TypeDef.rows)
+    out = bytearray(dll)
+    done = []
+    for ns, tname, mname in targets:
+        for i, t in enumerate(types):
+            if str(t.TypeNamespace) != ns or str(t.TypeName) != tname:
+                continue
+            for mref in t.MethodList:
+                m = mref.row
+                if str(m.Name) != mname or not m.Rva:
+                    continue
+                off = pe.get_offset_from_rva(m.Rva)
+                b0 = out[off]
+                if b0 & 3 == 2:  # tiny header
+                    start, size = off + 1, b0 >> 2
+                elif b0 & 3 == 3:  # fat header
+                    flags = int.from_bytes(out[off:off + 2], "little")
+                    if flags & 0x8:
+                        raise SystemExit(f"{tname}.{mname}: has exception handlers, not emptied")
+                    start = off + (flags >> 12) * 4
+                    size = int.from_bytes(out[off + 4:off + 8], "little")
+                else:
+                    raise SystemExit(f"{tname}.{mname}: unknown method header")
+                out[start:start + size] = b"\x2a" + b"\x00" * (size - 1)  # ret, then nops
+                done.append(f"{tname}.{mname} ({size} bytes)")
+    if len(done) != len(targets):
+        raise SystemExit(f"could not find all methods to empty: found {done}")
+    return bytes(out), done
+
+
+def patch_mod_zip(name, path):
+    """Empty the methods listed in EMPTIED inside the mod's zip (in place)."""
+    if name not in EMPTIED:
+        return
+    with zipfile.ZipFile(path) as z:
+        entries = [(i, z.read(i.filename)) for i in z.infolist()]
+    meta = yaml.safe_load(next(d for i, d in entries if i.filename.lower() in ("everest.yaml", "everest.yml")).decode("utf-8-sig"))
+    dll_name = (meta[0] if isinstance(meta, list) else meta)["DLL"].replace("\\", "/")
+    found = False
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for info, data in entries:
+            if info.filename.replace("\\", "/") == dll_name:
+                data, done = empty_methods(data, EMPTIED[name])
+                print(f"  {name}: emptied {', '.join(done)}")
+                found = True
+            z.writestr(info, data)
+    if not found:
+        raise SystemExit(f"{name}: {dll_name} not in the zip")
+
+
 def vtuple(v):
     return tuple(int(x) for x in re.findall(r"\d+", str(v))[:4])
 
@@ -290,7 +356,7 @@ def main():
     for pack, roots in PACKS.items():
         mods = fit_everest(closure(roots, updates, graph), graph)
         manifest = [[n, m.get("Version"), (m.get("xxHash") or [""])[0]] for n, m in mods.items()]
-        version = "m" + hashlib.sha1(json.dumps([LAYOUT, manifest]).encode()).hexdigest()[:12]
+        version = "m" + hashlib.sha1(json.dumps([LAYOUT, manifest] + ([EMPTIED] if EMPTIED else [])).encode()).hexdigest()[:12]
         total = sum(m.get("Size") or 0 for m in mods.values())
         print(f"{pack}: {len(mods)} mods, {total / 1e6:.0f} MB")
         have = current(pack, token)
@@ -302,6 +368,7 @@ def main():
         files, sound = [], []
         for name, info in mods.items():
             path, n = download_mod(name, info, folder)
+            patch_mod_zip(name, path)
             entry = (f"Celeste/Mods/{safe(name)}", path)
             (sound if name in SOUND_MODS else files).append(entry)
             print(f"  got {name} {info.get('Version')} ({n / 1e6:.1f} MB)")

@@ -321,6 +321,51 @@ def upload(pack, tar_path, version, extra, token):
     api(f"pack/{pack}/commit", "POST", json.dumps(info).encode(), token)
 
 
+def repatch_online(pack, have, work, token):
+    """Rebuilds the online pack with the EMPTIED patches, same mods otherwise."""
+    want = json.dumps(EMPTIED, sort_keys=True)
+    if have.get("emptied", "{}") == want:
+        print(f"{pack}: online pack kept as it is ({have.get('version')})")
+        return
+    print(f"{pack}: re-patching the online pack {have.get('version')} ({have['pieces']} pieces)")
+    old_tar = os.path.join(work, pack + "-old.tar")
+    with open(old_tar, "wb") as f:
+        for i in range(have["pieces"]):
+            f.write(base64.b64decode(api(f"pack/{pack}/piece/{have['version']}/{i}", token=token)))
+    if os.path.getsize(old_tar) != have["size"]:
+        raise SystemExit(f"{pack}: downloaded {os.path.getsize(old_tar)} bytes, expected {have['size']}")
+    folder = os.path.join(work, pack + "-files")
+    os.makedirs(folder, exist_ok=True)
+    ordered, sound_index = [], None
+    by_file = {"Celeste/Mods/" + safe(n): n for n in EMPTIED}
+    with tarfile.open(old_tar) as t:
+        for i, m in enumerate(t.getmembers()):
+            if have.get("soundFrom") is not None and sound_index is None and m.offset >= have["soundFrom"]:
+                sound_index = i
+            path = os.path.join(folder, f"{i:04d}")
+            with open(path, "wb") as f:
+                f.write(t.extractfile(m).read())
+            if m.name in by_file:
+                patch_mod_zip(by_file[m.name], path)
+            ordered.append((m.name, path))
+    os.remove(old_tar)
+    missing = set(by_file) - {a for a, _ in ordered}
+    if missing:
+        print(f"  (not in this pack: {', '.join(sorted(missing))})")
+    tar_path = os.path.join(work, pack + ".tar")
+    sound_from = make_tar(ordered, tar_path, sound_index)
+    for _, p in ordered:
+        os.remove(p)
+    base = have["version"].split("-")[0]
+    version = base + "-p" + hashlib.sha1(want.encode()).hexdigest()[:8]
+    extra = {k: v for k, v in have.items() if k not in ("version", "pieces", "size", "uploaded", "soundFrom")}
+    extra["emptied"] = want
+    if sound_from is not None:
+        extra["soundFrom"] = sound_from
+    upload(pack, tar_path, version, extra, token)
+    os.remove(tar_path)
+
+
 def current(pack, token):
     raw = api(f"pack/{pack}/info", token=token)
     return json.loads(raw) if raw else None
@@ -354,6 +399,15 @@ def main():
     updates = yaml.safe_load(get("https://maddie480.ovh/celeste/everest_update.yaml"))
     graph = yaml.safe_load(get("https://maddie480.ovh/celeste/mod_dependency_graph.yaml"))
     for pack, roots in PACKS.items():
+        # 19 Dec 2026: deploys no longer pull newer mod versions by themselves
+        # (27 Nov and 19 Dec they broke or blocked Strawberry Jam). The online
+        # pack is kept as it is, only re-patched when EMPTIED changes. To take
+        # newer mods (or after changing PACKS), start this workflow by hand
+        # with "update mods".
+        have = current(pack, token)
+        if have and os.environ.get("UPDATE_MODS") != "1":
+            repatch_online(pack, have, work, token)
+            continue
         mods = fit_everest(closure(roots, updates, graph), graph)
         manifest = [[n, m.get("Version"), (m.get("xxHash") or [""])[0]] for n, m in mods.items()]
         version = "m" + hashlib.sha1(json.dumps([LAYOUT, manifest] + ([EMPTIED] if EMPTIED else [])).encode()).hexdigest()[:12]

@@ -1,12 +1,18 @@
 name: Put the mod packs online
 
-# Runs after every successful deploy (and by hand). Downloads Strawberry Jam,
-# D-Sides, the skin and every mod they depend on, plus the Everest download,
-# and stores them in the site's cloud storage. Skips any pack that is already
-# up to date, so most runs finish in seconds.
+# Runs after every successful deploy (and by hand). Keeps the mod packs online
+# as they are (only re-patched when tools/upload_packs.py EMPTIED changes).
+# Started by hand with "update mods" it downloads the newest Strawberry Jam,
+# D-Sides and every mod they depend on instead (19 Dec 2026: no more surprise
+# mod updates on deploy).
 
 on:
   workflow_dispatch:
+    inputs:
+      update_mods:
+        description: "Take the newest mod versions (rebuilds the packs)"
+        type: boolean
+        default: false
   workflow_run:
     workflows: ["Build and publish my-celeste"]
     types: [completed]
@@ -31,4 +37,5 @@ jobs:
       - name: Upload packs
         env:
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+          UPDATE_MODS: ${{ inputs.update_mods && '1' || '0' }}
         run: python3 tools/upload_packs.py

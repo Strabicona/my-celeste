@@ -213,7 +213,7 @@ for (run of RUNS) {
 				await enter(sid);
 				r.entered = "ok";
 				await sleep(15000);
-				r.after = await summary();
+				r.after = await state().catch((e) => "no state: " + e.message);
 			} catch (e) {
 				r.entered = "failed: " + e.message;
 			}

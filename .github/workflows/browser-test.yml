@@ -25,6 +25,9 @@ on:
       drop_all:
         description: "Measure all maps' memory (title / 1 / empty)"
         default: ""
+      map:
+        description: "Map for run 'map' (cold start straight into it)"
+        default: "StrawberryJam2021/3-Advanced/Vamp"
 
 concurrency:
   group: browser-test
@@ -50,6 +53,7 @@ jobs:
           DROP_ALL: ${{ inputs.drop_all }}
           RELINKER: ${{ inputs.relinker }}
           DIE_S: ${{ inputs.die_s }}
+          MAP: ${{ inputs.map }}
           MY_CELESTE_URL: ${{ inputs.url || 'https://my-celeste.pages.dev' }}
         run: xvfb-run -a -s "-screen 0 1280x800x24" node tools/browser_test.mjs
       - uses: actions/upload-artifact@v4

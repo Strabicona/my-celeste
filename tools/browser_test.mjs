@@ -205,6 +205,25 @@ for (run of RUNS) {
 			fs.writeFileSync(`${OUT}/results.json`, JSON.stringify(results, null, 1));
 			continue;
 		}
+		// 19 Dec 2026: straight from the title into one map (his save froze
+		// resuming into SJ's Vamp)
+		if (run === "map") {
+			const sid = process.env.MAP;
+			try {
+				await enter(sid);
+				r.entered = "ok";
+				await sleep(15000);
+				r.after = await summary();
+			} catch (e) {
+				r.entered = "failed: " + e.message;
+			}
+			r.detourLines = consoleLines.filter((l) => /TryStrategies|BounceHelper|emptied|thread handle/.test(l)).slice(0, 10);
+			await page.screenshot({ path: `${OUT}/${run}.png` });
+			log("map", sid, JSON.stringify(r, null, 1));
+			results[run] = r;
+			fs.writeFileSync(`${OUT}/results.json`, JSON.stringify(results, null, 1));
+			continue;
+		}
 		// 11 Dec 2026: saves too big for one stored value
 		if (run === "bigsave") {
 			r.bigSaves = await page.evaluate(async () => await globalThis.__myCeleste.bigSaves()).catch((e) => "failed: " + e.message);

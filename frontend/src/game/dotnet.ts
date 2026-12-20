@@ -669,7 +669,10 @@ function startSlimMaps() {
 	exports.CelesteLoader.StartSlimMaps(on, mayRestart).then(
 		async (r: string) => {
 			console.log("[slim] " + r);
-			if (!r.startsWith("restart")) return;
+			if (!r.startsWith("restart")) {
+				preloadGravity();
+				return;
+			}
 			try {
 				sessionStorage.setItem(RESTARTED, String(Date.now()));
 			} catch {}
@@ -688,6 +691,15 @@ function startSlimMaps() {
 	t.summary = () => exports.CelesteLoader.TestSummary();
 	t.dropAllMaps = () => exports.CelesteLoader.TestDropAllMaps();
 	t.relinker = (clear: boolean) => exports.CelesteLoader.TestRelinker(clear);
+}
+
+// the gravity mod's code changes, once, at the title screen (loader/Gravity.cs)
+function preloadGravity() {
+	if (!exports.CelesteLoader.PreloadGravity) return;
+	exports.CelesteLoader.PreloadGravity().then(
+		(r: string) => console.log("[gravity] " + r),
+		(e: unknown) => console.warn("[gravity] could not load:", e)
+	);
 }
 
 // the menu's "Clean memory now" (and F8)

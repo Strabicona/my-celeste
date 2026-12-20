@@ -407,7 +407,8 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
 		const body = (await req.json().catch(() => null)) as { entries?: unknown[] } | null;
 		const incoming = (body?.entries || [])
 			.slice(0, 20)
-			.map((e) => JSON.stringify(e).slice(0, 4000))
+			// thread dumps (step "dump") keep up to 24000 characters (20 Dec 2026)
+			.map((e) => JSON.stringify(e).slice(0, (e as any)?.step === "dump" ? 24000 : 4000))
 			.map((t) => JSON.parse(t.endsWith("}") ? t : JSON.stringify({ cut: t })));
 		// health samples (once a minute while playing) go in their own list, so
 		// they never push errors out

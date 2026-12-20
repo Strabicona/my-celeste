@@ -94,12 +94,50 @@ export function report(step: string, e: unknown) {
 	if (!timer) timer = setTimeout(flush, 1500);
 }
 
+// a thread dump (the game printing where it is stuck, one line at a time)
+// goes up as ONE entry with all its lines (20 Dec 2026: the 40-entry budget
+// cut dumps after 12 lines, hiding which mod froze the game)
+let dump: string[] | null = null;
+let dumpTimer: ReturnType<typeof setTimeout> | undefined;
+let dumpsSent = 0;
+const DUMP_LINE = /^\s+at |^"<unnamed thread>"|^".*" tid=0x|thread handle :|^\s*$/;
+function dumpLine(line: string): boolean {
+	const starts = /tid=0x[0-9a-f]+ .*thread handle/.test(line);
+	if (!dump && !starts) return false;
+	if (dump && !starts && !DUMP_LINE.test(line)) {
+		flushDump();
+		return false;
+	}
+	(dump ||= []).push(line);
+	clearTimeout(dumpTimer);
+	dumpTimer = setTimeout(flushDump, 1500);
+	return true;
+}
+function flushDump() {
+	if (!dump) return;
+	const lines = dump;
+	dump = null;
+	if (dumpsSent >= 20) return;
+	dumpsSent++;
+	queue.push({
+		time: new Date().toISOString(),
+		step: "dump",
+		message: `[dump] ${lines.length} lines\n` + lines.join("\n").slice(0, 20000),
+		device: device(),
+		link: profile?.id ?? "none",
+		build: BUILD,
+	});
+	if (!timer) timer = setTimeout(flush, 1500);
+}
+
 // anything the page or the game prints as an error
 const original = console.error.bind(console);
 console.error = (...args: unknown[]) => {
 	original(...args);
 	try {
-		report("console", args.map(text).join(" "));
+		const line = args.map(text).join(" ");
+		if (dumpLine(line)) return;
+		report("console", line);
 	} catch {}
 };
 // the game prints some of its errors as ordinary lines ("error init()!")
@@ -111,6 +149,7 @@ for (const level of ["log", "warn", "info"] as const) {
 		try {
 			const line = args.map(text).join(" ");
 			// clean-ups show a small note on screen (cleanup.ts)
+			if (dumpLine(line)) return;
 			if (line.startsWith("[gc] clean-up")) window.dispatchEvent(new CustomEvent("my-celeste-cleanup", { detail: line }));
 			// the once-a-minute memory lines go with the health samples, so they
 			// never push errors out of the list
@@ -118,7 +157,7 @@ for (const level of ["log", "warn", "info"] as const) {
 				report("health", line);
 				return;
 			}
-			if ((ERRORISH.test(line) && !line.startsWith("[saves]")) || line.startsWith("[away]") || line.startsWith("[frames]") || line.startsWith("[autosave]") || line.startsWith("[mods]") || line.startsWith("[gc]") || line.startsWith("[slim]") || line.startsWith("[session]") || line.startsWith("[wipe]") || line.startsWith("[test]"))
+			if ((ERRORISH.test(line) && !line.startsWith("[saves]")) || line.startsWith("[away]") || line.startsWith("[frames]") || line.startsWith("[autosave]") || line.startsWith("[mods]") || line.startsWith("[gc]") || line.startsWith("[slim]") || line.startsWith("[session]") || line.startsWith("[wipe]") || line.startsWith("[test]") || line.startsWith("[gravity]"))
 				report("console." + level, line);
 		} catch {}
 	};

@@ -217,7 +217,7 @@ for (run of RUNS) {
 			} catch (e) {
 				r.entered = "failed: " + e.message;
 			}
-			r.detourLines = consoleLines.filter((l) => /TryStrategies|BounceHelper|emptied|thread handle/.test(l)).slice(0, 10);
+			r.detourLines = consoleLines.filter((l) => /TryStrategies|thread handle|\[gravity\]|Required hooks|Loading all hooks|Unloading all hooks|\[dump\]/.test(l)).slice(0, 10);
 			await page.screenshot({ path: `${OUT}/${run}.png` });
 			log("map", sid, JSON.stringify(r, null, 1));
 			results[run] = r;

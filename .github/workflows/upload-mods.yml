@@ -33,7 +33,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install xxhash pyyaml dnfile
+      - run: pip install xxhash pyyaml dnfile dncil
       - name: Upload packs
         env:
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}

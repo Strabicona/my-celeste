@@ -75,6 +75,71 @@ EMPTIED = {
     "GravityHelper": [("Celeste.Mod.GravityHelper.ThirdParty", "BounceHelperModSupport", "Load")],
 }
 
+# methods whose first argument is replaced by a fixed number (every ldarg.0
+# becomes ldc.i4.N). 20 Dec 2026: emptying BounceHelper support was not enough;
+# GravityHelper changes many mods' code each time a gravity map loads (and
+# undoes it outside them), and any of those changes can freeze the browser
+# game. updateHooks(level) always acting as level 2 (GravityHelperMap) means:
+# load everything once, never undo. The loader calls it at the title screen
+# (loader/Gravity.cs), so nothing is changed while a map loads.
+ARG_FIXED = {
+    "GravityHelper": [("Celeste.Mod.GravityHelper", "GravityHelperModule", "updateHooks", 2)],
+}
+
+
+def patches_key():
+    return json.dumps({"emptied": EMPTIED, "arg_fixed": ARG_FIXED}, sort_keys=True)
+
+
+def fix_first_arg(dll, targets):
+    """Return the DLL with every ldarg.0 in each method replaced by ldc.i4.N."""
+    import dnfile
+    from dncil.cil.body import CilMethodBody
+    from dncil.cil.body.reader import CilMethodBodyReaderBase
+    from dncil.cil.opcode import OpCodes
+
+    class Reader(CilMethodBodyReaderBase):
+        def __init__(self, data, offset):
+            self.data, self.offset = data, offset
+
+        def read(self, n):
+            b = self.data[self.offset:self.offset + n]
+            self.offset += n
+            return b
+
+        def tell(self):
+            return self.offset
+
+        def seek(self, offset):
+            self.offset = offset
+            return offset
+
+    pe = dnfile.dnPE(data=dll)
+    out = bytearray(dll)
+    done = []
+    for ns, tname, mname, value in targets:
+        if not 0 <= value <= 8:
+            raise SystemExit("ldc.i4.N only for 0..8")
+        for t in pe.net.mdtables.TypeDef.rows:
+            if str(t.TypeNamespace) != ns or str(t.TypeName) != tname:
+                continue
+            for mref in t.MethodList:
+                m = mref.row
+                if str(m.Name) != mname or not m.Rva:
+                    continue
+                body = CilMethodBody(Reader(bytes(out), pe.get_offset_from_rva(m.Rva)))
+                n = 0
+                for ins in body.instructions:
+                    if ins.opcode == OpCodes.Ldarg_0:
+                        out[ins.offset] = 0x16 + value  # ldc.i4.N
+                        n += 1
+                    elif "arg" in str(ins.opcode).lower():
+                        raise SystemExit(f"{tname}.{mname}: other argument use ({ins.opcode}), not changed")
+                done.append(f"{tname}.{mname} ({n} uses of its argument -> {value})")
+    if len(done) != len(targets):
+        raise SystemExit(f"could not find all methods to fix: found {done}")
+    return bytes(out), done
+
 
 def empty_methods(dll, targets):
     """Return the DLL with each (namespace, type, method) body replaced by ret."""
@@ -114,7 +179,7 @@ def empty_methods(dll, targets):
 
 def patch_mod_zip(name, path):
     """Empty the methods listed in EMPTIED inside the mod's zip (in place)."""
-    if name not in EMPTIED:
+    if name not in EMPTIED and name not in ARG_FIXED:
         return
     with zipfile.ZipFile(path) as z:
         entries = [(i, z.read(i.filename)) for i in z.infolist()]
@@ -124,8 +189,12 @@ def patch_mod_zip(name, path):
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         for info, data in entries:
             if info.filename.replace("\\", "/") == dll_name:
-                data, done = empty_methods(data, EMPTIED[name])
-                print(f"  {name}: emptied {', '.join(done)}")
+                if name in EMPTIED:
+                    data, done = empty_methods(data, EMPTIED[name])
+                    print(f"  {name}: emptied {', '.join(done)}")
+                if name in ARG_FIXED:
+                    data, done = fix_first_arg(data, ARG_FIXED[name])
+                    print(f"  {name}: fixed {', '.join(done)}")
                 found = True
             z.writestr(info, data)
     if not found:
@@ -323,7 +392,7 @@ def upload(pack, tar_path, version, extra, token):
 
 def repatch_online(pack, have, work, token):
     """Rebuilds the online pack with the EMPTIED patches, same mods otherwise."""
-    want = json.dumps(EMPTIED, sort_keys=True)
+    want = patches_key()
     if have.get("emptied", "{}") == want:
         print(f"{pack}: online pack kept as it is ({have.get('version')})")
         return
@@ -337,7 +406,7 @@ def repatch_online(pack, have, work, token):
     folder = os.path.join(work, pack + "-files")
     os.makedirs(folder, exist_ok=True)
     ordered, sound_index = [], None
-    by_file = {"Celeste/Mods/" + safe(n): n for n in EMPTIED}
+    by_file = {"Celeste/Mods/" + safe(n): n for n in set(EMPTIED) | set(ARG_FIXED)}
     with tarfile.open(old_tar) as t:
         for i, m in enumerate(t.getmembers()):
             if have.get("soundFrom") is not None and sound_index is None and m.offset >= have["soundFrom"]:
@@ -410,7 +479,7 @@ def main():
             continue
         mods = fit_everest(closure(roots, updates, graph), graph)
         manifest = [[n, m.get("Version"), (m.get("xxHash") or [""])[0]] for n, m in mods.items()]
-        version = "m" + hashlib.sha1(json.dumps([LAYOUT, manifest] + ([EMPTIED] if EMPTIED else [])).encode()).hexdigest()[:12]
+        version = "m" + hashlib.sha1(json.dumps([LAYOUT, manifest] + ([patches_key()] if EMPTIED or ARG_FIXED else [])).encode()).hexdigest()[:12]
         total = sum(m.get("Size") or 0 for m in mods.values())
         print(f"{pack}: {len(mods)} mods, {total / 1e6:.0f} MB")
         have = current(pack, token)

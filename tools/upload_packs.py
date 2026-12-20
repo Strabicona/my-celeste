@@ -396,6 +396,12 @@ def repatch_online(pack, have, work, token):
     if have.get("emptied", "{}") == want:
         print(f"{pack}: online pack kept as it is ({have.get('version')})")
         return
+    listed = {str(m[0]) for m in have.get("mods") or [] if isinstance(m, (list, tuple)) and m}
+    if listed and not listed & (set(EMPTIED) | set(ARG_FIXED)):
+        # nothing to patch in this pack: only note the patch list, no re-upload
+        api(f"pack/{pack}/commit", "POST", json.dumps({**{k: v for k, v in have.items() if k != "uploaded"}, "emptied": want}).encode(), token)
+        print(f"{pack}: nothing to patch, online pack kept ({have.get('version')})")
+        return
     print(f"{pack}: re-patching the online pack {have.get('version')} ({have['pieces']} pieces)")
     old_tar = os.path.join(work, pack + "-old.tar")
     with open(old_tar, "wb") as f:

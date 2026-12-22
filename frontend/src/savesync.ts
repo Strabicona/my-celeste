@@ -172,7 +172,8 @@ export async function pullSaves(): Promise<void> {
 	}
 	const local = await readLocal();
 
-	for (const r of remote) {
+	// several at once (22 Dec 2026: 125 files one after the other took 10-20 s)
+	const one = async (r: (typeof remote)[number]) => {
 		const l = local.get(r.name);
 		if (l && l.lastModified > r.modified) {
 			const [snap, rb] = await Promise.all([
@@ -181,10 +182,10 @@ export async function pullSaves(): Promise<void> {
 			]);
 			if (!equalBytes(snap.bytes, rb)) {
 				console.log(`[saves] keeping newer browser copy of ${r.name}`);
-				continue; // left unsynced on purpose: the sync loop uploads it
+				return; // left unsynced on purpose: the sync loop uploads it
 			}
 			synced.set(r.name, { size: snap.size, lastModified: snap.lastModified });
-			continue;
+			return;
 		}
 		const data = await getSave(r.cloud);
 		const handle = await dir.getFileHandle(r.name, { create: true });
@@ -197,7 +198,17 @@ export async function pullSaves(): Promise<void> {
 			lastModified: written.lastModified,
 		});
 		console.log(`[saves] loaded ${r.name} from the cloud`);
-	}
+	};
+	const queue = [...remote];
+	const t0 = performance.now();
+	const results = await Promise.allSettled(
+		Array.from({ length: 10 }, async () => {
+			for (let r = queue.shift(); r; r = queue.shift()) await one(r);
+		})
+	);
+	const bad = results.find((x) => x.status === "rejected");
+	if (bad) throw (bad as PromiseRejectedResult).reason;
+	console.log(`[saves] ${remote.length} files checked in ${Math.round(performance.now() - t0)} ms`);
 	cloudState.lastSaved = "loaded";
 }
 

@@ -742,6 +742,9 @@ export async function play() {
 	const before = performance.now();
 
 	await exports.CelesteLoader.Init(false);
+	const q = new URLSearchParams(location.search);
+	if (exports.CelesteLoader.UseSmallMaps && q.get("slim") !== "0" && q.get("slimcache") !== "0")
+		console.log("[slim] small copies: " + (await exports.CelesteLoader.UseSmallMaps()));
 	startSlimMaps();
 	startBreaks();
 

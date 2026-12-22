@@ -57,21 +57,24 @@ public static partial class CelesteLoader
                         {
                             try
                             {
+                                SlimRealMapsBack();
+                                if (on) SlimMakeCopies();
                                 if (restartIfRelinked && Relinked())
                                 {
                                     slimOn = false;
                                     done.TrySetResult("restart: the mods' code was rewritten this start (" + GC.GetTotalMemory(false) / (1024 * 1024) + " MB)");
                                     return;
                                 }
+                                if (!slimOn) SlimUndo();
                                 if (!slimOn) { done.TrySetResult("off, " + GC.GetTotalMemory(false) / (1024 * 1024) + " MB"); return; }
-                                if (!InstallSlimHook()) { slimOn = false; done.TrySetResult("off: could not watch levels"); return; }
+                                if (!InstallSlimHook()) { slimOn = false; SlimUndo(); done.TrySetResult("off: could not watch levels"); return; }
                                 var clock = Stopwatch.StartNew();
                                 var before = GC.GetTotalMemory(false) / (1024 * 1024);
                                 int n = SlimEnsure(null, null);
                                 var after = GC.GetTotalMemory(true) / (1024 * 1024);
                                 done.TrySetResult($"on: dropped rooms of {n} maps in {clock.ElapsedMilliseconds} ms, memory {before} -> {after} MB");
                             }
-                            catch (Exception e) { slimOn = false; done.TrySetResult("failed, off: " + (e.InnerException ?? e).Message); }
+                            catch (Exception e) { slimOn = false; try { SlimUndo(); } catch { } done.TrySetResult("failed, off: " + (e.InnerException ?? e).Message); }
                         });
                         return;
                     }
@@ -177,6 +180,7 @@ public static partial class CelesteLoader
     // map. Asked 16 Nov 2026: load a map only when entering it.
     static int SlimEnsure(string target, object playing)
     {
+        SlimRealMapsBack(); // from here on, maps are always read in full
         int changed = 0;
         var areas = (IList)celeste.GetType("Celeste.AreaData").GetField("Areas", BindingFlags.Static | BindingFlags.Public).GetValue(null);
         foreach (var ad in areas)
@@ -313,12 +317,51 @@ public static partial class CelesteLoader
                     int cps = (F(mp, "Checkpoints")?.GetValue(mp) as Array)?.Length ?? -1;
                     int ents = 0;
                     if (map != null && F(map, "Levels")?.GetValue(map) is IList lv) foreach (var l in lv) ents += Count(l, "Entities");
+                    if (map != null) { SlimDigest(sb, sid, m, ad, mp, map); }
                     sb.Append($"{sid}|{m}|berries {total}|map berries {(map == null ? -1 : Count(map, "Strawberries"))}|goldens {(map == null ? -1 : Count(map, "Goldenberries"))}|checkpoints {cps}|rooms {(map == null ? -1 : Count(map, "Levels"))}|room objects {ents}|{(map != null && slimStripped.Contains(map) ? "dropped" : "full")}\n");
                 }
             }
         }
         catch (Exception e) { sb.Append("error: " + e.Message); }
         return sb.ToString();
+    }
+
+    // everything the game worked out from a map, to compare a start from the
+    // small copies with a full one
+    static void SlimDigest(System.Text.StringBuilder sb, string sid, int mode, object ad, object mp, object map)
+    {
+        const BindingFlags inst = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        string Ent(object e) => e == null ? "-" : $"{F(e, "Name")?.GetValue(e)}#{F(e, "ID")?.GetValue(e)}@{F(e, "Position")?.GetValue(e)}/{F(F(e, "Level")?.GetValue(e), "Name")?.GetValue(F(e, "Level")?.GetValue(e))}"
+            + (F(e, "Values")?.GetValue(e) is IDictionary v ? "[" + string.Join(",", v.Keys.Cast<object>().Select(k => k + "=" + v[k])) + "]" : "");
+        string Val(object o, int depth = 0)
+        {
+            if (o == null) return "null";
+            var t = o.GetType();
+            if (o is string || t.IsPrimitive || t.IsEnum) return o.ToString();
+            if (t.Name == "EntityData") return Ent(o);
+            if (t.Name == "Element" || t.Name == "MapData" || t.Name == "AreaData" || t.Name == "LevelData") return t.Name;
+            if (o is Array arr && arr.Rank == 2) return "{" + string.Join(",", arr.Cast<object>().Select((x, i) => (x, i)).Where(x => x.x != null).Select(x => x.i + ":" + Val(x.x, depth + 1))) + "}";
+            if (o is IDictionary d) return "dict" + d.Count;
+            if (o is IEnumerable e) return "[" + string.Join(";", e.Cast<object>().Select(x => Val(x, depth + 1))) + "]";
+            if (t.IsValueType || depth > 1) return o.ToString();
+            return t.Name + "(" + string.Join(",", t.GetFields(inst).Select(f => f.Name + "=" + Val(f.GetValue(o), depth + 1))) + ")";
+        }
+        void All(string what, object o)
+        {
+            for (var t = o.GetType(); t != null && t != typeof(object); t = t.BaseType)
+                foreach (var f in t.GetFields(inst | BindingFlags.DeclaredOnly))
+                {
+                    if (f.Name == "Levels" || f.Name.Contains("ackgrounds") || f.Name.Contains("oregrounds")) continue;
+                    string v; try { v = Val(f.GetValue(o)); } catch (Exception x) { v = "? " + x.Message; }
+                    sb.Append($"D|{sid}|{mode}|{what}.{f.Name}|{v.Replace("\n", " ")}\n");
+                }
+        }
+        All("mode", mp);
+        All("map", map);
+        if (mode == 0) All("area", ad);
+        if (F(map, "Levels")?.GetValue(map) is IList levels)
+            foreach (var l in levels)
+                sb.Append($"D|{sid}|{mode}|room {F(l, "Name")?.GetValue(l)}|{F(l, "Bounds")?.GetValue(l)} spawns {Val(F(l, "Spawns")?.GetValue(l))} berries {F(l, "Strawberries")?.GetValue(l)} gem {F(l, "HasGem")?.GetValue(l)} heart {F(l, "HasHeartGem")?.GetValue(l)} cp {F(l, "HasCheckpoint")?.GetValue(l)}\n");
     }
 
     // Test links only: how much memory the maps hold in total. Drops every mod

@@ -11,8 +11,11 @@ on:
         description: "Which runs (off = all maps, on = per lobby)"
         default: "off,on"
       compare:
-        description: "Run 'speed': also compare all map totals (1 / 0)"
-        default: "1"
+        description: "Run 'speed': which address also compares all map totals (v0, v1...; 0 = none)"
+        default: "0"
+      starts:
+        description: "Run 'speed': timed starts per address"
+        default: "3"
       stay:
         description: "Seconds to stay in each place"
         default: "120"
@@ -39,7 +42,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 300
     permissions:
       contents: read
     steps:
@@ -58,6 +61,7 @@ jobs:
           DIE_S: ${{ inputs.die_s }}
           MAP: ${{ inputs.map }}
           MY_CELESTE_URL: ${{ inputs.url || 'https://my-celeste.pages.dev' }}
+          STARTS: ${{ inputs.starts }}
           COMPARE: ${{ inputs.compare }}
         run: xvfb-run -a -s "-screen 0 1280x800x24" node tools/${{ inputs.runs == 'speed' && 'speed_test' || 'browser_test' }}.mjs
       - uses: actions/upload-artifact@v4

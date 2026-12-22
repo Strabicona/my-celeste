@@ -5,10 +5,9 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices.JavaScript;
 using System.Text;
-using Mono.Cecil.Cil;
-using MonoMod.Cil;
-using MonoMod.RuntimeDetour;
+using System.Threading.Tasks;
 
 // Small copies of the maps (asked 22 Dec 2026: faster loading).
 //
@@ -17,113 +16,170 @@ using MonoMod.RuntimeDetour;
 // start writes a small copy of each map next to the game (only what the game
 // and the mods count: strawberries, hearts, checkpoints, cassettes, spawn
 // points; no tiles, decorations or other objects), and later starts read those
-// small copies instead. They go through the game's own map reader, so every
-// total is worked out by the same code as before. A map is still read in full
-// from the mod when it is entered (SlimEnsure -> Reload).
+// instead. They go through the game's own map reader, so every total is worked
+// out by the same code as before. A map is still read in full from the mod when
+// it is entered (SlimEnsure -> Reload).
+//
+// How: Everest keeps a list of all mod files (Everest.Content.Map). Before the
+// game starts loading, the maps in that list are pointed at the small copies;
+// at the title screen the real ones are put back. No code of the game is
+// changed for this: a first version did (a hook on the map reader), and
+// changing code while the game's loading threads run crashed one start in two.
 //
 // Same maps as SlimMaps.cs: never lobbies, gyms or vanilla maps. The copies
 // live in Celeste/SlimMaps/<key>, and the key changes with the mod files, so
 // other mod versions never read old copies. ?slimcache=0 turns it off.
 public static partial class CelesteLoader
 {
-    const string SlimCacheVersion = "1";
+    const string SlimCacheVersion = "2";
     const string SlimCacheRoot = "/libsdl/Celeste/SlimMaps";
-    static bool slimCacheOn;          // only while the game loads its maps at the start
+    const BindingFlags AnyMember = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
     static string slimCacheDir;
-    static HashSet<string> slimNames; // object names that are kept
-    static int slimServed, slimSaved, slimSaveFailed;
-    static long slimReadMs, slimSaveMs, slimCountMs;
-    static ILHook slimReadHook;
-    [ThreadStatic] static string slimPending;
-    [ThreadStatic] static Stopwatch slimReadClock;
+    static bool slimUsed; // this start read small copies
+    static readonly Dictionary<string, object> slimRealAssets = new();
 
-    static string SlimCacheStart()
+    static IDictionary SlimContent() =>
+        (IDictionary)celeste.GetType("Celeste.Mod.Everest+Content")?.GetField("Map", AnyMember)?.GetValue(null);
+
+    static string SlimCopyOf(string sid) => slimCacheDir + "/" + sid.Replace("%", "%25").Replace("/", "%2F") + ".bin";
+
+    // the mod maps in Everest's list: key, map name, asset
+    static List<(string key, string sid, object asset)> SlimMapAssets(IDictionary content)
+    {
+        var list = new List<(string, string, object)>();
+        foreach (DictionaryEntry e in content)
+        {
+            if (e.Value == null || e.Key is not string key || !key.StartsWith("Maps/")) continue;
+            if ((F(e.Value, "Type")?.GetValue(e.Value) as Type)?.Name != "AssetTypeMap") continue;
+            var sid = key.Substring(5);
+            if (GroupOf(sid) != null) list.Add((key, sid, e.Value));
+        }
+        return list;
+    }
+
+    // Called and waited for before the game's first frame, when nothing else
+    // of the game is running yet.
+    [JSExport]
+    internal static Task<string> UseSmallMaps() => Task.FromResult(UseSmallMapsNow());
+
+    static string UseSmallMapsNow()
     {
         try
         {
             var mods = Directory.GetFiles("/libsdl/Celeste/Mods", "*.zip").OrderBy(x => x, StringComparer.Ordinal).ToArray();
-            if (mods.Length == 0) return "no mods";
+            var content = SlimContent();
+            if (mods.Length == 0 || content == null) return "no mods";
+            // no per-map loading, no small copies: a map must be read in full when entered
+            if (!InstallSlimHook()) return "off";
             ulong h = 14695981039346656037;
             foreach (var b in Encoding.UTF8.GetBytes(SlimCacheVersion + string.Concat(mods.Select(m => "|" + Path.GetFileName(m) + ":" + new FileInfo(m).Length))))
                 h = (h ^ b) * 1099511628211;
             slimCacheDir = SlimCacheRoot + "/" + h.ToString("x16");
-            Directory.CreateDirectory(slimCacheDir);
-            // copies made for older mod versions
-            foreach (var d in Directory.GetDirectories(SlimCacheRoot).Where(d => d != slimCacheDir).Skip(2))
-                try { Directory.Delete(d, true); } catch { }
-
-            var packer = celeste.GetType("Celeste.BinaryPacker");
-            var read = packer.GetMethod("FromBinary", BindingFlags.Static | BindingFlags.Public, null, new[] { typeof(string) }, null);
-            if (read == null) return "map reader not found";
-            slimReadHook = new ILHook(read, il =>
-            {
-                var c = new ILCursor(il);
-                c.Emit(OpCodes.Ldarg_0);
-                c.Emit(OpCodes.Call, typeof(CelesteLoader).GetMethod(nameof(SlimReadPath)));
-                c.Emit(OpCodes.Starg, 0);
-                while (c.TryGotoNext(MoveType.AfterLabel, i => i.MatchRet()))
+            // only a finished set is used (the file "done" is written last)
+            if (!File.Exists(slimCacheDir + "/done")) return "none yet, made at the title screen";
+            var ctor = celeste.GetType("Celeste.Mod.FileSystemModAsset").GetConstructors(AnyMember).First(c => !c.IsStatic);
+            int full = 0;
+            lock (content)
+                foreach (var (key, sid, real) in SlimMapAssets(content))
                 {
-                    c.Emit(OpCodes.Dup);
-                    c.Emit(OpCodes.Call, typeof(CelesteLoader).GetMethod(nameof(SlimReadDone)));
-                    c.Index++;
+                    var copy = SlimCopyOf(sid);
+                    if (!File.Exists(copy)) { full++; continue; }
+                    var small = ctor.Invoke(new object[] { null, copy });
+                    foreach (var name in new[] { "Source", "Type", "Format", "PathVirtual", "Children", "Targets" })
+                    {
+                        var f = AssetField(small, name);
+                        f?.SetValue(small, f.GetValue(real));
+                    }
+                    slimRealAssets[key] = real;
+                    content[key] = small;
                 }
-            });
-            slimCacheOn = true;
-            return $"on, {Directory.GetFiles(slimCacheDir, "*.bin").Length} small copies here";
-        }
-        catch (Exception e) { slimCacheOn = false; return "off: " + (e.InnerException ?? e).Message; }
-    }
-
-    // "/Content/Maps/StrawberryJam2021/3-Advanced/Vamp.bin" -> its small copy
-    static string SlimCopyOf(string path)
-    {
-        int i = path?.LastIndexOf("/Maps/", StringComparison.Ordinal) ?? -1;
-        if (i < 0 || !path.EndsWith(".bin")) return null;
-        var sid = path.Substring(i + 6, path.Length - i - 10);
-        if (GroupOf(sid) == null) return null;
-        return slimCacheDir + "/" + sid.Replace("%", "%25").Replace("/", "%2F") + ".bin";
-    }
-
-    // called at the start of the game's map reader: which file to read
-    public static string SlimReadPath(string path)
-    {
-        slimPending = null;
-        slimReadClock = null;
-        if (!slimCacheOn) return path;
-        slimReadClock = Stopwatch.StartNew();
-        try
-        {
-            var copy = SlimCopyOf(path);
-            if (copy == null) return path;
-            if (File.Exists(copy)) { slimServed++; return copy; }
-            slimPending = copy;
-        }
-        catch { }
-        return path;
-    }
-
-    // called when the map reader is done, before anything changes what it read
-    public static void SlimReadDone(object root)
-    {
-        if (slimReadClock != null) slimReadMs += slimReadClock.ElapsedMilliseconds;
-        slimReadClock = null;
-        var copy = slimPending;
-        slimPending = null;
-        if (copy == null || !slimCacheOn || root == null) return;
-        var clock = Stopwatch.StartNew();
-        try
-        {
-            slimNames ??= SlimCountedNames();
-            var bytes = new SlimWriter(root.GetType(), slimNames).Write(root);
-            File.WriteAllBytes(copy + ".tmp", bytes);
-            File.Move(copy + ".tmp", copy, true);
-            slimSaved++;
+            slimUsed = slimRealAssets.Count > 0;
+            return $"{slimRealAssets.Count} maps read from small copies" + (full > 0 ? $", {full} in full" : "");
         }
         catch (Exception e)
         {
-            if (slimSaveFailed++ == 0) Console.WriteLine("[slim] could not keep a small copy: " + (e.InnerException ?? e).Message);
+            SlimRealMapsBack();
+            return "off: " + (e.InnerException ?? e).Message;
         }
-        slimSaveMs += clock.ElapsedMilliseconds;
+    }
+
+    // the field on ModAsset itself (ModAsset<T> hides Source with a property)
+    static FieldInfo AssetField(object asset, string name)
+    {
+        for (var t = asset.GetType(); t != null; t = t.BaseType)
+            if (t.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly) is { } f) return f;
+        return null;
+    }
+
+    // From here on every map is read in full again.
+    static void SlimRealMapsBack()
+    {
+        if (slimRealAssets.Count == 0) return;
+        var content = SlimContent();
+        lock (content)
+            foreach (var (key, real) in slimRealAssets) content[key] = real;
+        slimRealAssets.Clear();
+    }
+
+    // Per-map loading did not start: no map may stay in its small form.
+    static void SlimUndo()
+    {
+        SlimRealMapsBack();
+        if (!slimUsed) return;
+        slimUsed = false;
+        int n = 0;
+        var areas = (IList)celeste.GetType("Celeste.AreaData").GetField("Areas", AnyMember).GetValue(null);
+        foreach (var ad in areas)
+        {
+            if (ad == null || GroupOf(SidOf(ad)) == null) continue;
+            if (F(ad, "Mode")?.GetValue(ad) is not Array modes) continue;
+            foreach (var mp in modes)
+            {
+                var map = mp == null ? null : F(mp, "MapData")?.GetValue(mp);
+                if (map != null) { Reload(map); n++; }
+            }
+        }
+        Console.WriteLine($"[slim] read {n} maps in full again");
+    }
+
+    // At the title screen of a start without small copies: make them.
+    static void SlimMakeCopies()
+    {
+        if (slimCacheDir == null || File.Exists(slimCacheDir + "/done")) return;
+        try
+        {
+            var clock = Stopwatch.StartNew();
+            // copies made for other mod versions
+            if (Directory.Exists(SlimCacheRoot))
+                foreach (var d in Directory.GetDirectories(SlimCacheRoot).Where(d => Path.GetFullPath(d) != Path.GetFullPath(slimCacheDir)).Skip(1))
+                    try { Directory.Delete(d, true); } catch { }
+            Directory.CreateDirectory(slimCacheDir);
+            var names = SlimCountedNames();
+            var content = SlimContent();
+            List<(string key, string sid, object asset)> maps;
+            lock (content) maps = SlimMapAssets(content);
+            long from = 0, to = 0;
+            int failed = 0;
+            foreach (var (_, sid, asset) in maps)
+            {
+                try
+                {
+                    var bytes = (byte[])asset.GetType().GetProperty("Data").GetValue(asset);
+                    var small = SlimFile.Make(bytes, names);
+                    File.WriteAllBytes(SlimCopyOf(sid), small);
+                    from += bytes.Length;
+                    to += small.Length;
+                }
+                catch (Exception e)
+                {
+                    try { File.Delete(SlimCopyOf(sid)); } catch { }
+                    if (failed++ == 0) Console.WriteLine($"[slim] no small copy of {sid}: {(e.InnerException ?? e).Message}");
+                }
+            }
+            File.WriteAllText(slimCacheDir + "/done", maps.Count.ToString());
+            Console.WriteLine($"[slim] made small copies of {maps.Count - failed} maps ({from >> 20} -> {to >> 20} MB) in {clock.ElapsedMilliseconds} ms");
+        }
+        catch (Exception e) { Console.WriteLine("[slim] could not make small copies: " + (e.InnerException ?? e).Message); }
     }
 
     // names the game or a mod looks at while counting a map
@@ -132,19 +188,18 @@ public static partial class CelesteLoader
 
     static HashSet<string> SlimCountedNames()
     {
-        const BindingFlags any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
         var names = new HashSet<string>(SlimAlways, StringComparer.OrdinalIgnoreCase);
-        var berries = celeste.GetType("Celeste.Mod.StrawberryRegistry").GetMethod("GetBerryNames", any).Invoke(null, null);
+        var berries = celeste.GetType("Celeste.Mod.StrawberryRegistry").GetMethod("GetBerryNames", AnyMember).Invoke(null, null);
         foreach (var b in (IEnumerable)berries) names.Add((string)b);
         // what each mod registered to be told about ("entity:<name>", "trigger:<name>")
-        var areas = (IList)celeste.GetType("Celeste.AreaData").GetField("Areas", any).GetValue(null);
+        var areas = (IList)celeste.GetType("Celeste.AreaData").GetField("Areas", AnyMember).GetValue(null);
         var mode = ((Array)F(areas[0], "Mode").GetValue(areas[0])).GetValue(0);
         var map = F(mode, "MapData").GetValue(mode);
         var fixupT = celeste.GetType("Celeste.Mod.MapDataFixup");
-        var fixup = fixupT.GetConstructors(any).First(x => !x.IsStatic && x.GetParameters().Length == 1).Invoke(new[] { map });
-        foreach (var p in (IEnumerable)fixupT.GetField("Processors", any).GetValue(fixup))
+        var fixup = fixupT.GetConstructors(AnyMember).First(x => !x.IsStatic && x.GetParameters().Length == 1).Invoke(new[] { map });
+        foreach (var p in (IEnumerable)fixupT.GetField("Processors", AnyMember).GetValue(fixup))
         {
-            var steps = p.GetType().GetProperty("Steps", any).GetValue(p) as IDictionary;
+            var steps = p.GetType().GetProperty("Steps", AnyMember).GetValue(p) as IDictionary;
             var whole = new List<string>();
             if (steps != null)
                 foreach (string s in steps.Keys)
@@ -152,75 +207,83 @@ public static partial class CelesteLoader
                     int i = s.IndexOf(':');
                     if (i > 0) names.Add(s.Substring(i + 1)); else whole.Add(s);
                 }
-            bool ownRun = p.GetType().GetMethod("Run", any).DeclaringType.Name != "EverestMapDataProcessor";
-            Console.WriteLine($"[slim] counts maps: {p.GetType().FullName}, {steps?.Count ?? 0} steps{(whole.Count > 0 ? " (" + string.Join(", ", whole) + ")" : "")}{(ownRun ? ", own Run" : "")}");
+            Console.WriteLine($"[slim] counts maps: {p.GetType().FullName}{(whole.Count > 0 ? " (" + string.Join(", ", whole) + ")" : "")}");
         }
-        Console.WriteLine($"[slim] keeping {names.Count} kinds of objects in the small copies: {string.Join(", ", names)}");
+        Console.WriteLine($"[slim] keeping {names.Count} kinds of objects in the small copies");
         return names;
     }
 
-    // Maps read from small copies must never stay that way if per-map loading
-    // could not start: read them all in full again.
-    static void SlimCacheUndo()
+    // Reads a map file and writes it again in the same format, without what
+    // only matters while playing it.
+    internal sealed class SlimFile
     {
-        slimCacheOn = false;
-        if (slimServed == 0) return;
-        int n = 0;
-        foreach (var map in SlimAllMaps()) { Reload(map); n++; }
-        slimServed = 0;
-        Console.WriteLine($"[slim] read {n} maps in full again");
-    }
-
-    static IEnumerable<object> SlimAllMaps()
-    {
-        var areas = (IList)celeste.GetType("Celeste.AreaData").GetField("Areas", BindingFlags.Static | BindingFlags.Public).GetValue(null);
-        foreach (var ad in areas)
+        sealed class Node
         {
-            if (ad == null || GroupOf(SidOf(ad)) == null) continue;
-            if (F(ad, "Mode")?.GetValue(ad) is not Array modes) continue;
-            foreach (var mp in modes)
-            {
-                var map = mp == null ? null : F(mp, "MapData")?.GetValue(mp);
-                if (map != null) yield return map;
-            }
+            public string Name;
+            public List<(string key, object value)> Attrs = new();
+            public List<Node> Kids = new();
         }
-    }
 
-    // Writes a map in Celeste's own file format, without what only matters
-    // while playing it.
-    internal sealed class SlimWriter
-    {
-        readonly FieldInfo package, name, attributes, children;
-        readonly HashSet<string> keep;
+        // a run-length packed text (tiles), kept packed
+        sealed class Packed { public byte[] Bytes; }
+
+        static readonly HashSet<string> Tiles = new() { "solids", "bg", "objtiles", "fgtiles", "bgtiles" };
+        string[] read;
         readonly Dictionary<string, short> lookup = new();
         readonly List<string> strings = new();
-        static readonly HashSet<string> Tiles = new() { "solids", "bg", "objtiles", "fgtiles", "bgtiles" };
+        HashSet<string> keep;
 
-        public SlimWriter(Type element, HashSet<string> keep)
-        {
-            this.keep = keep;
-            package = element.GetField("Package");
-            name = element.GetField("Name");
-            attributes = element.GetField("Attributes");
-            children = element.GetField("Children");
-            if (package == null || name == null || attributes == null || children == null) throw new Exception("unknown map element");
-        }
+        public static byte[] Make(byte[] map, HashSet<string> keep) => new SlimFile { keep = keep }.Run(map);
 
-        public byte[] Write(object root)
+        byte[] Run(byte[] map)
         {
+            var r = new BinaryReader(new MemoryStream(map));
+            var header = r.ReadString();
+            if (header != "CELESTE MAP") throw new Exception("not a map file");
+            var package = r.ReadString();
+            read = new string[r.ReadInt16()];
+            for (int i = 0; i < read.Length; i++) read[i] = r.ReadString();
+            var root = Read(r);
+
             var body = new MemoryStream();
             var w = new BinaryWriter(body);
-            Element(w, root, 0, null);
+            Write(w, root, 0, null);
             w.Flush();
             var file = new MemoryStream();
             var f = new BinaryWriter(file);
-            f.Write("CELESTE MAP");
-            f.Write((string)package.GetValue(root) ?? "");
+            f.Write(header);
+            f.Write(package);
             f.Write(checked((short)strings.Count));
             foreach (var s in strings) f.Write(s);
             f.Flush();
             body.WriteTo(file);
             return file.ToArray();
+        }
+
+        Node Read(BinaryReader r)
+        {
+            var n = new Node { Name = read[r.ReadInt16()] };
+            int count = r.ReadByte();
+            for (int i = 0; i < count; i++)
+            {
+                var key = read[r.ReadInt16()];
+                byte type = r.ReadByte();
+                n.Attrs.Add((key, type switch
+                {
+                    0 => r.ReadBoolean(),
+                    1 => (int)r.ReadByte(),
+                    2 => (int)r.ReadInt16(),
+                    3 => r.ReadInt32(),
+                    4 => r.ReadSingle(),
+                    5 => read[r.ReadInt16()],
+                    6 => r.ReadString(),
+                    7 => new Packed { Bytes = r.ReadBytes(r.ReadInt16()) },
+                    _ => throw new Exception("unknown value type " + type),
+                }));
+            }
+            int kids = r.ReadInt16();
+            for (int i = 0; i < kids; i++) n.Kids.Add(Read(r));
+            return n;
         }
 
         short Str(string s)
@@ -233,44 +296,32 @@ public static partial class CelesteLoader
 
         bool Keep(string n) => keep.Contains(n) || SlimParts.Any(p => n.Contains(p, StringComparison.OrdinalIgnoreCase));
 
-        // depth: 0 map, 1 its parts, 2 a room (in "levels"), 3 the room's parts
-        void Element(BinaryWriter w, object el, int depth, string parent)
+        // depth: 0 map, 1 its parts, 2 a room (inside "levels"), 3 the room's parts
+        void Write(BinaryWriter w, Node n, int depth, string parent)
         {
-            var n = (string)name.GetValue(el) ?? "";
             bool room = depth == 3 && parent == "level";
-            bool tiles = room && Tiles.Contains(n);
-            bool decals = room && (n == "fgdecals" || n == "bgdecals");
-            bool objects = room && (n == "entities" || n == "triggers");
-            w.Write(Str(n));
-            var attrs = attributes.GetValue(el) as Dictionary<string, object>;
-            if (attrs == null) w.Write((byte)0);
-            else
+            bool tiles = room && Tiles.Contains(n.Name);
+            bool decals = room && (n.Name == "fgdecals" || n.Name == "bgdecals");
+            bool objects = room && (n.Name == "entities" || n.Name == "triggers");
+            w.Write(Str(n.Name));
+            var attrs = tiles ? n.Attrs.Where(a => a.key != "innerText").ToList() : n.Attrs;
+            w.Write(checked((byte)attrs.Count));
+            foreach (var (key, value) in attrs)
             {
-                bool drop = tiles && attrs.ContainsKey("innerText");
-                w.Write(checked((byte)(attrs.Count - (drop ? 1 : 0))));
-                foreach (var (k, v) in attrs)
+                w.Write(Str(key));
+                switch (value)
                 {
-                    if (drop && k == "innerText") continue;
-                    w.Write(Str(k));
-                    switch (v)
-                    {
-                        case bool b: w.Write((byte)0); w.Write(b); break;
-                        case int i: w.Write((byte)3); w.Write(i); break;
-                        case float f: w.Write((byte)4); w.Write(f); break;
-                        case string s: w.Write((byte)6); w.Write(s); break;
-                        default: throw new Exception("unknown value " + (v?.GetType().Name ?? "null") + " in " + n);
-                    }
+                    case bool b: w.Write((byte)0); w.Write(b); break;
+                    case int i: w.Write((byte)3); w.Write(i); break;
+                    case float f: w.Write((byte)4); w.Write(f); break;
+                    case string s: w.Write((byte)6); w.Write(s); break;
+                    case Packed p: w.Write((byte)7); w.Write((short)p.Bytes.Length); w.Write(p.Bytes); break;
                 }
             }
-            var kids = children.GetValue(el) as IList;
-            if (kids == null || decals) { w.Write((short)0); return; }
-            var list = new List<object>(objects ? 8 : kids.Count);
-            foreach (var kid in kids)
-                if (!objects || Keep((string)name.GetValue(kid) ?? "")) list.Add(kid);
-            w.Write(checked((short)list.Count));
-            // every room counts as "level", whatever its element is called
-            var tag = depth == 0 ? n : depth == 1 ? (n == "levels" ? "levels" : "") : depth == 2 && parent == "levels" ? "level" : "";
-            foreach (var kid in list) Element(w, kid, depth + 1, tag);
+            var kids = decals ? new List<Node>() : objects ? n.Kids.Where(k => Keep(k.Name)).ToList() : n.Kids;
+            w.Write(checked((short)kids.Count));
+            var tag = depth == 1 && n.Name == "levels" ? "levels" : depth == 2 && parent == "levels" ? "level" : "";
+            foreach (var kid in kids) Write(w, kid, depth + 1, tag);
         }
     }
 }

@@ -629,7 +629,7 @@ function startSlimMaps() {
 		last = Number(sessionStorage.getItem(RESTARTED) || 0);
 	} catch {}
 	const mayRestart = Date.now() - last > 15 * 60 * 1000;
-	exports.CelesteLoader.StartSlimMaps(on, mayRestart, q.get("slimcache") !== "0").then(
+	exports.CelesteLoader.StartSlimMaps(on, mayRestart).then(
 		async (r: string) => {
 			console.log("[slim] " + r);
 			if (!r.startsWith("restart")) {
@@ -679,17 +679,18 @@ export async function setRafaControls(on: boolean): Promise<string> {
 
 // clean-ups at deaths and room changes (loader/Breaks.cs). Test links may set
 // ?due=MB and ?pausedue=MB.
-function startBreaks() {
+async function startBreaks(): Promise<void> {
 	const q = new URLSearchParams(location.search);
 	const testing = /^test/.test(q.get("mods") || "");
 	if (!exports.CelesteLoader.StartBreaks) return;
 	const num = (k: string, d: number) => (testing && Number(q.get(k)) > 0 ? Number(q.get(k)) : d);
-	exports.CelesteLoader.StartBreaks(gcPlan.big, num("due", BREAK_DUE_MB), num("pausedue", BREAK_PAUSE_MB)).then(
+	const started = exports.CelesteLoader.StartBreaks(gcPlan.big, num("due", BREAK_DUE_MB), num("pausedue", BREAK_PAUSE_MB)).then(
 		(r: string) => console.log("[gc] breaks " + r),
 		(e: unknown) => console.warn("[gc] breaks could not start:", e)
 	);
 	if (testing) (globalThis as any).__rafaInputs = () => exports.CelesteLoader.TestRafaInputs();
 	if (testing) Object.assign(((globalThis as any).__myCeleste ||= {}), { die: () => exports.CelesteLoader.TestDie(), wasmMB: () => wasmMemoryMB(), cleanNow: () => exports.CelesteLoader.CleanNow() });
+	await started;
 }
 
 export async function play() {
@@ -705,8 +706,13 @@ export async function play() {
 	const before = performance.now();
 
 	await exports.CelesteLoader.Init(false);
+	const q = new URLSearchParams(location.search);
+	if (exports.CelesteLoader.UseSmallMaps && q.get("slim") !== "0" && q.get("slimcache") !== "0")
+		console.log("[slim] small copies: " + (await exports.CelesteLoader.UseSmallMaps()));
 	startSlimMaps();
-	startBreaks();
+	// waited for (22 Dec 2026): this changes some of the game's code, which is
+	// only safe while none of its loading threads run yet
+	await startBreaks();
 
 	// run some frames for seamless transition
 	for (let i = 0; i < SEAMLESSCOUNT; i++) {

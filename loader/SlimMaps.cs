@@ -40,16 +40,9 @@ public static partial class CelesteLoader
     //    1394 MB vs 551 MB). The page then restarts the game once.
     //  - otherwise, with `on`, drops the rooms of the maps not being played.
     [JSExport]
-    internal static Task<string> StartSlimMaps(bool on, bool restartIfRelinked, bool cache)
+    internal static Task<string> StartSlimMaps(bool on, bool restartIfRelinked)
     {
         slimOn = on;
-        // small copies (SlimCache.cs), before the game starts reading its maps
-        if (on && cache)
-        {
-            bool watching = false;
-            try { watching = InstallSlimHook(); } catch (Exception e) { Console.WriteLine("[slim] " + e.Message); }
-            Console.WriteLine("[slim] small copies: " + (watching ? SlimCacheStart() : "off"));
-        }
         var done = new TaskCompletionSource<string>();
         Task.Run(async () =>
         {
@@ -64,24 +57,24 @@ public static partial class CelesteLoader
                         {
                             try
                             {
-                                bool cached = slimCacheOn;
-                                slimCacheOn = false;
-                                if (cached) Console.WriteLine($"[slim] map files read in {slimReadMs} ms: {slimServed} from small copies, {slimSaved} new copies kept in {slimSaveMs} ms, {slimSaveFailed} failed");
+                                SlimRealMapsBack();
+                                if (on) SlimMakeCopies();
                                 if (restartIfRelinked && Relinked())
                                 {
                                     slimOn = false;
                                     done.TrySetResult("restart: the mods' code was rewritten this start (" + GC.GetTotalMemory(false) / (1024 * 1024) + " MB)");
                                     return;
                                 }
+                                if (!slimOn) SlimUndo();
                                 if (!slimOn) { done.TrySetResult("off, " + GC.GetTotalMemory(false) / (1024 * 1024) + " MB"); return; }
-                                if (!InstallSlimHook()) { slimOn = false; SlimCacheUndo(); done.TrySetResult("off: could not watch levels"); return; }
+                                if (!InstallSlimHook()) { slimOn = false; SlimUndo(); done.TrySetResult("off: could not watch levels"); return; }
                                 var clock = Stopwatch.StartNew();
                                 var before = GC.GetTotalMemory(false) / (1024 * 1024);
                                 int n = SlimEnsure(null, null);
                                 var after = GC.GetTotalMemory(true) / (1024 * 1024);
                                 done.TrySetResult($"on: dropped rooms of {n} maps in {clock.ElapsedMilliseconds} ms, memory {before} -> {after} MB");
                             }
-                            catch (Exception e) { slimOn = false; try { SlimCacheUndo(); } catch { } done.TrySetResult("failed, off: " + (e.InnerException ?? e).Message); }
+                            catch (Exception e) { slimOn = false; try { SlimUndo(); } catch { } done.TrySetResult("failed, off: " + (e.InnerException ?? e).Message); }
                         });
                         return;
                     }
@@ -187,7 +180,7 @@ public static partial class CelesteLoader
     // map. Asked 16 Nov 2026: load a map only when entering it.
     static int SlimEnsure(string target, object playing)
     {
-        slimCacheOn = false; // from here on, maps are always read in full
+        SlimRealMapsBack(); // from here on, maps are always read in full
         int changed = 0;
         var areas = (IList)celeste.GetType("Celeste.AreaData").GetField("Areas", BindingFlags.Static | BindingFlags.Public).GetValue(null);
         foreach (var ad in areas)

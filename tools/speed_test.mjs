@@ -11,7 +11,7 @@ const BASE = process.env.MY_CELESTE_URL || "https://my-celeste.pages.dev";
 const PASSWORD = process.env.SITE_PASSWORD;
 if (!PASSWORD) throw new Error("SITE_PASSWORD is missing");
 const OUT = "results";
-const PROFILE = "/tmp/chrome-profile";
+let PROFILE = "/tmp/chrome-profile";
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => {
@@ -22,7 +22,7 @@ const log = (...a) => {
 const MAP = "StrawberryJam2021/2-Intermediate/thebreadstick1";
 const STAGES = [
 	["engine asked", /^\[gc\] settings/],
-	["game file", /^CustomCeleste\.dll/],
+	["engine ready", /^CelesteWasm on|CustomCeleste/],
 	["mods loaded", /Failed watching folder/],
 	["graphics", /^GAME DISPLAYED/],
 	["maps loaded", /LEVELS LOAD:/],
@@ -63,11 +63,11 @@ function cacheSize() {
 async function start(label, extra = "", timeoutS = 3600) {
 	lines = [];
 	const t0 = Date.now();
-	await page.goto(`${BASE}/?mods=testsj&autoplay=1${extra}`, { waitUntil: "domcontentloaded" });
+	await page.goto(`${base}/?mods=testsj&autoplay=1${extra}`, { waitUntil: "domcontentloaded" });
 	if (await page.$('input[name="password"]')) {
 		await page.type('input[name="password"]', PASSWORD);
 		await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.click('button[type="submit"]')]);
-		await page.goto(`${BASE}/?mods=testsj&autoplay=1${extra}`, { waitUntil: "domcontentloaded" });
+		await page.goto(`${base}/?mods=testsj&autoplay=1${extra}`, { waitUntil: "domcontentloaded" });
 	}
 	while (Date.now() - t0 < timeoutS * 1000) {
 		const box = await page.$("form.step input[type=password]").catch(() => null);
@@ -77,64 +77,78 @@ async function start(label, extra = "", timeoutS = 3600) {
 			await sleep(3000);
 		}
 		if (lines.some(([, t]) => STAGES.at(-1)[1].test(t))) break;
+		if (lines.some(([, t]) => /RuntimeError|TryStrategies/.test(t))) {
+			log("CRASHED:", lines.findLast(([, t]) => /RuntimeError|TryStrategies/.test(t))[1].slice(0, 300));
+			break;
+		}
 		await sleep(1000);
 	}
-	const r = { label };
+	const r = { label, crashed: lines.some(([, t]) => /RuntimeError|TryStrategies/.test(t)) };
 	for (const [name, re] of STAGES) {
 		const hit = lines.findLast(([, t]) => re.test(t));
 		r[name] = hit ? +((hit[0] - t0) / 1000).toFixed(1) : null;
 	}
 	r.levels = lines.findLast(([, t]) => /LEVELS LOAD:/.test(t))?.[1];
 	log("TIMES", JSON.stringify(r));
-	await page.screenshot({ path: `${OUT}/${label}.png` }).catch(() => {});
+	await page.screenshot({ path: `${OUT}/${label.replace(" ", "-")}.png` }).catch(() => {});
 	return r;
 }
 async function close() {
 	await sleep(5000);
-	await browser.close();
+	await browser?.close().catch(() => {});
 	await sleep(3000);
 	log("compiled engine kept by Chrome:", cacheSize(), "MB");
 }
 const summary = () => page.evaluate(async () => await globalThis.__myCeleste.summary());
 
+// several addresses (comma separated) are timed in turns on the same machine,
+// each with its own Chrome profile
+const SITES = BASE.split(",").map((url, i) => ({ url: url.trim(), id: "v" + i }));
+let base = SITES[0].url;
+const use = (site) => {
+	base = site.url;
+	PROFILE = "/tmp/chrome-profile-" + site.id;
+};
 const results = [];
 const save = () => fs.writeFileSync(`${OUT}/results.json`, JSON.stringify(results, null, 1));
-try {
-	await open();
-	results.push(await start("prepare")); save();
-	await sleep(60000);
+const STARTS = Number(process.env.STARTS || 3);
+for (const site of SITES) {
+	use(site);
+	log("=====", site.id, site.url);
+	try {
+		await open();
+		const r = await start(site.id + " prepare");
+		results.push(r); save();
+		await sleep(60000);
+	} catch (e) { log("failed:", e.stack); }
 	await close();
-	for (let i = 1; i <= Number(process.env.STARTS || 3); i++) {
-		await open();
-		results.push(await start("start" + i)); save();
-		if (i < 3) await sleep(30000);
-		if (i === 3 && process.env.COMPARE !== "0") {
-			const small = await summary();
-			fs.writeFileSync(`${OUT}/summary-small.txt`, small);
-			// a map entered after a start from the small copies is complete
-			await page.evaluate(async (m) => await globalThis.__myCeleste.load(m), MAP);
-			await sleep(60000);
-			log("in a map:", JSON.stringify(await page.evaluate(() => globalThis.__myCeleste.sceneInfo())));
-			log((await summary()).split("\n").find((l) => l.startsWith(MAP + "|0|")));
-			await page.screenshot({ path: `${OUT}/in-map.png` }).catch(() => {});
-		}
-		await close();
-	}
-	if (process.env.COMPARE !== "0") {
-		await open();
-		results.push(await start("full", "&slimcache=0")); save();
-		const full = await summary();
-		fs.writeFileSync(`${OUT}/summary-full.txt`, full);
-		const a = fs.readFileSync(`${OUT}/summary-small.txt`, "utf8").split("\n"), b = full.split("\n");
-		const diff = [];
-		for (let i = 0; i < Math.max(a.length, b.length); i++) if (a[i] !== b[i]) diff.push(`small: ${a[i]}\nfull:  ${b[i]}\n`);
-		fs.writeFileSync(`${OUT}/differences.txt`, diff.join("\n"));
-		log(`totals compared: ${a.length} lines, ${diff.length} different`);
-		await close();
-	}
-} catch (e) {
-	log("failed:", e.stack);
-	await page?.screenshot({ path: `${OUT}/failed.png` }).catch(() => {});
-	process.exitCode = 1;
 }
-await browser?.close().catch(() => {});
+for (let i = 1; i <= STARTS; i++)
+	for (const site of SITES) {
+		use(site);
+		try {
+			await open();
+			results.push(await start(`${site.id} start${i}`, "", 600)); save();
+			await sleep(20000);
+			if (i === STARTS && process.env.COMPARE === site.id) {
+				const small = await summary();
+				fs.writeFileSync(`${OUT}/summary-small.txt`, small);
+				await page.evaluate(async (m) => await globalThis.__myCeleste.load(m), MAP);
+				await sleep(60000);
+				log("in a map:", JSON.stringify(await page.evaluate(() => globalThis.__myCeleste.sceneInfo())));
+				log((await summary()).split("\n").find((l) => l.startsWith(MAP + "|0|")));
+				await page.screenshot({ path: `${OUT}/in-map.png` }).catch(() => {});
+				await close();
+				await open();
+				results.push(await start("full", "&slimcache=0", 900)); save();
+				const full = await summary();
+				fs.writeFileSync(`${OUT}/summary-full.txt`, full);
+				const a = small.split("\n"), b = full.split("\n");
+				const diff = [];
+				for (let i = 0; i < Math.max(a.length, b.length); i++) if (a[i] !== b[i]) diff.push(`small: ${a[i]}\nfull:  ${b[i]}\n`);
+				fs.writeFileSync(`${OUT}/differences.txt`, diff.join("\n"));
+				log(`totals compared: ${a.length} lines, ${diff.length} different`);
+			}
+		} catch (e) { log("failed:", e.stack); }
+		await close();
+	}

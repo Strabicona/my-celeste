@@ -56,15 +56,6 @@ jobs:
           cd loader && dotnet workload restore && cd ..
           make publish
 
-      # Cloudflare gets the engine brotli-packed (functions/_middleware.ts hands
-      # it out under its normal name); the GitHub Pages copy gets it as it is.
-      - name: Pack the engine for Cloudflare
-        run: |
-          w=$(ls frontend/dist/_framework/dotnet.native.*.wasm)
-          brotli -q 10 --lgwin=24 -o "$w.br" "$w"
-          ls -l "$w" "$w.br"
-          mkdir -p engine && mv "$w" engine/
-
       - name: Check file sizes (Cloudflare Pages limit is 25 MiB per file)
         run: |
           big=$(find frontend/dist -type f -size +25M)
@@ -88,9 +79,6 @@ jobs:
             printf '%s' "$SITE_PASSWORD" | npx -y wrangler@4 pages secret put SITE_PASSWORD --project-name=my-celeste --env preview
           fi
           npx -y wrangler@4 pages deploy --branch="$BRANCH" --commit-dirty=true
-
-      - name: Put the plain engine back for GitHub Pages
-        run: mv engine/* frontend/dist/_framework/ && rm frontend/dist/_framework/dotnet.native.*.wasm.br
 
       - name: Package the GitHub Pages copy
         uses: actions/upload-pages-artifact@v3

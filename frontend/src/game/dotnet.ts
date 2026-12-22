@@ -260,12 +260,49 @@ async function loadRuntime(url: string) {
 			`--jiterpreter-stats-enabled`,
 		])
 		.withResourceLoader((type, _name, defaultUri, _integrity, behavior) => {
-			// The engine comes as ONE plain file (22 Dec 2026). It used to be
-			// glued together from 20 MB pieces, and Chrome only keeps its
-			// prepared (compiled) copy of a file it fetched itself, so every
-			// start prepared the engine again from nothing.
-			if (type === "dotnetwasm" && behavior === "dotnetwasm")
-				return nativefetch(defaultUri, { cache: "force-cache", credentials: "same-origin" });
+			// for split wasm
+			if (type === "dotnetwasm" && behavior === "dotnetwasm") {
+				return (async () => {
+					let idx = 0;
+
+					let fetchNext = async () => {
+						let res = await nativefetch(defaultUri + idx);
+						idx++;
+						if (!res.body) throw new Error("no body in fetch response");
+						return res.status === 200 &&
+							!(res.headers.get("content-type") || "").includes("text/html")
+							? res.body.getReader()
+							: null;
+					};
+
+					let chunk = await fetchNext();
+					if (!chunk) throw new Error("failed to fetch first chunk");
+					let currentStream: ReadableStreamDefaultReader<Uint8Array> = chunk;
+
+					let stream = new ReadableStream({
+						async pull(controller) {
+							let { value, done } = await currentStream.read();
+							if (done || !value) {
+								chunk = await fetchNext();
+
+								if (chunk) {
+									currentStream = chunk;
+									await this.pull!(controller);
+								} else {
+									controller.close();
+								}
+							} else {
+								controller.enqueue(value);
+							}
+						},
+					});
+
+					let res = new Response(stream, {
+						headers: new Headers({ "Content-Type": "application/wasm" }),
+					});
+					return res;
+				})();
+			}
 		})
 		.create();
 }
@@ -679,18 +716,17 @@ export async function setRafaControls(on: boolean): Promise<string> {
 
 // clean-ups at deaths and room changes (loader/Breaks.cs). Test links may set
 // ?due=MB and ?pausedue=MB.
-async function startBreaks(): Promise<void> {
+function startBreaks() {
 	const q = new URLSearchParams(location.search);
 	const testing = /^test/.test(q.get("mods") || "");
 	if (!exports.CelesteLoader.StartBreaks) return;
 	const num = (k: string, d: number) => (testing && Number(q.get(k)) > 0 ? Number(q.get(k)) : d);
-	const started = exports.CelesteLoader.StartBreaks(gcPlan.big, num("due", BREAK_DUE_MB), num("pausedue", BREAK_PAUSE_MB)).then(
+	exports.CelesteLoader.StartBreaks(gcPlan.big, num("due", BREAK_DUE_MB), num("pausedue", BREAK_PAUSE_MB)).then(
 		(r: string) => console.log("[gc] breaks " + r),
 		(e: unknown) => console.warn("[gc] breaks could not start:", e)
 	);
 	if (testing) (globalThis as any).__rafaInputs = () => exports.CelesteLoader.TestRafaInputs();
 	if (testing) Object.assign(((globalThis as any).__myCeleste ||= {}), { die: () => exports.CelesteLoader.TestDie(), wasmMB: () => wasmMemoryMB(), cleanNow: () => exports.CelesteLoader.CleanNow() });
-	await started;
 }
 
 export async function play() {
@@ -710,9 +746,7 @@ export async function play() {
 	if (exports.CelesteLoader.UseSmallMaps && q.get("slim") !== "0" && q.get("slimcache") !== "0")
 		console.log("[slim] small copies: " + (await exports.CelesteLoader.UseSmallMaps()));
 	startSlimMaps();
-	// waited for (22 Dec 2026): this changes some of the game's code, which is
-	// only safe while none of its loading threads run yet
-	await startBreaks();
+	startBreaks();
 
 	// run some frames for seamless transition
 	for (let i = 0; i < SEAMLESSCOUNT; i++) {

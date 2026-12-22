@@ -26,12 +26,6 @@ if (typeof window === 'undefined') {
         if (r.cache === "only-if-cached" && r.mode !== "same-origin") {
             return;
         }
-        // my-celeste: let the browser fetch the engine itself. Chrome keeps its
-        // prepared copy only for files that did not pass through here.
-        const u = new URL(r.url);
-        if (u.origin === self.location.origin && u.pathname.endsWith(".wasm")) {
-            return;
-        }
 
         const request = (coepCredentialless && r.mode === "no-cors")
             ? new Request(r, {

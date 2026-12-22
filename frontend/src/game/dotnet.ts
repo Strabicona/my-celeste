@@ -260,49 +260,12 @@ async function loadRuntime(url: string) {
 			`--jiterpreter-stats-enabled`,
 		])
 		.withResourceLoader((type, _name, defaultUri, _integrity, behavior) => {
-			// for split wasm
-			if (type === "dotnetwasm" && behavior === "dotnetwasm") {
-				return (async () => {
-					let idx = 0;
-
-					let fetchNext = async () => {
-						let res = await nativefetch(defaultUri + idx);
-						idx++;
-						if (!res.body) throw new Error("no body in fetch response");
-						return res.status === 200 &&
-							!(res.headers.get("content-type") || "").includes("text/html")
-							? res.body.getReader()
-							: null;
-					};
-
-					let chunk = await fetchNext();
-					if (!chunk) throw new Error("failed to fetch first chunk");
-					let currentStream: ReadableStreamDefaultReader<Uint8Array> = chunk;
-
-					let stream = new ReadableStream({
-						async pull(controller) {
-							let { value, done } = await currentStream.read();
-							if (done || !value) {
-								chunk = await fetchNext();
-
-								if (chunk) {
-									currentStream = chunk;
-									await this.pull!(controller);
-								} else {
-									controller.close();
-								}
-							} else {
-								controller.enqueue(value);
-							}
-						},
-					});
-
-					let res = new Response(stream, {
-						headers: new Headers({ "Content-Type": "application/wasm" }),
-					});
-					return res;
-				})();
-			}
+			// The engine comes as ONE plain file (22 Dec 2026). It used to be
+			// glued together from 20 MB pieces, and Chrome only keeps its
+			// prepared (compiled) copy of a file it fetched itself, so every
+			// start prepared the engine again from nothing.
+			if (type === "dotnetwasm" && behavior === "dotnetwasm")
+				return nativefetch(defaultUri, { cache: "force-cache", credentials: "same-origin" });
 		})
 		.create();
 }
@@ -666,7 +629,7 @@ function startSlimMaps() {
 		last = Number(sessionStorage.getItem(RESTARTED) || 0);
 	} catch {}
 	const mayRestart = Date.now() - last > 15 * 60 * 1000;
-	exports.CelesteLoader.StartSlimMaps(on, mayRestart).then(
+	exports.CelesteLoader.StartSlimMaps(on, mayRestart, q.get("slimcache") !== "0").then(
 		async (r: string) => {
 			console.log("[slim] " + r);
 			if (!r.startsWith("restart")) {

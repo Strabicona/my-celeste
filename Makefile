@@ -47,7 +47,8 @@ build: deps
 	sed -i 's/this.appendULeb(32768)/this.appendULeb(65535)/' frontend/public/_framework/dotnet.runtime.*.js
 	# fmod messed up
 	sed -i 's/return runEmAsmFunction(code, sigPtr, argbuf);/return runMainThreadEmAsm(code, sigPtr, argbuf, 1);/' frontend/public/_framework/dotnet.native.*.js
-	cd frontend/public/_framework && split -b20M -d -a1 dotnet.native.*.wasm dotnet.native.*.wasm && rm dotnet.native.*.wasm
+	# the engine stays one file (browsers only keep a compiled copy of a whole file);
+	# deploy.yml packs it for Cloudflare, which takes at most 25 MiB per file
 
 serve: build
 	pnpm dev

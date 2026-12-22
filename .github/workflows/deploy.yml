@@ -7,7 +7,7 @@ on:
       - main
 
 concurrency:
-  group: deploy
+  group: deploy-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -50,11 +50,20 @@ jobs:
       - name: Build
         env:
           # the GitHub Pages copy talks to the locked storage on Cloudflare
-          VITE_API_BASE: https://my-celeste.pages.dev
+          VITE_API_BASE: ${{ github.ref == 'refs/heads/main' && 'https://my-celeste.pages.dev' || '' }}
           VITE_BUILD_ID: ${{ github.sha }}
         run: |
           cd loader && dotnet workload restore && cd ..
           make publish
+
+      # Cloudflare gets the engine brotli-packed (functions/_middleware.ts hands
+      # it out under its normal name); the GitHub Pages copy gets it as it is.
+      - name: Pack the engine for Cloudflare
+        run: |
+          w=$(ls frontend/dist/_framework/dotnet.native.*.wasm)
+          brotli -q 10 --lgwin=24 -o "$w.br" "$w"
+          ls -l "$w" "$w.br"
+          mkdir -p engine && mv "$w" engine/
 
       - name: Check file sizes (Cloudflare Pages limit is 25 MiB per file)
         run: |
@@ -66,6 +75,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+          BRANCH: ${{ github.ref_name }}
         run: |
           npx -y wrangler@4 pages project create my-celeste --production-branch=main || echo "project already exists"
           if [ -n "$SITE_PASSWORD" ]; then
@@ -73,7 +83,14 @@ jobs:
           else
             echo "SITE_PASSWORD secret is missing: the site will stay locked for everyone"
           fi
-          npx -y wrangler@4 pages deploy --branch=main --commit-dirty=true
+          # any other branch goes to its own test address (<branch>.my-celeste.pages.dev)
+          if [ "$BRANCH" != main ] && [ -n "$SITE_PASSWORD" ]; then
+            printf '%s' "$SITE_PASSWORD" | npx -y wrangler@4 pages secret put SITE_PASSWORD --project-name=my-celeste --env preview
+          fi
+          npx -y wrangler@4 pages deploy --branch="$BRANCH" --commit-dirty=true
+
+      - name: Put the plain engine back for GitHub Pages
+        run: mv engine/* frontend/dist/_framework/ && rm frontend/dist/_framework/dotnet.native.*.wasm.br
 
       - name: Package the GitHub Pages copy
         uses: actions/upload-pages-artifact@v3
@@ -83,6 +100,7 @@ jobs:
   github-pages:
     name: Publish to GitHub Pages
     needs: build-and-deploy
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       pages: write

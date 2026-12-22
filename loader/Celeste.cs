@@ -92,6 +92,12 @@ public static partial class CelesteLoader
             WasmDetourFactory.Blacklist.Add("System.IO.Hashing");
             WasmDetourFactory.Blacklist.Add("mscorlib");
             WasmDetourFactory.Blacklist.Add("netstandard");
+            WasmDetourFactory.Blacklist.Add("System.Private.Xml");
+            WasmDetourFactory.Blacklist.Add("System.Private.Xml.Linq");
+            WasmDetourFactory.Blacklist.Add("System.Linq");
+            WasmDetourFactory.Blacklist.Add("System.Text.RegularExpressions");
+            WasmDetourFactory.Blacklist.Add("System.Private.Uri");
+            WasmDetourFactory.Blacklist.Add("YamlDotNet");
             WasmDetourFactory.Blacklist.Add("FNA");
             WasmDetourFactory.Blacklist.Add("Mono.Cecil");
             WasmDetourFactory.Blacklist.Add("Mono.Cecil.Mdb");

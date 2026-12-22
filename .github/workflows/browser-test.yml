@@ -10,6 +10,9 @@ on:
       runs:
         description: "Which runs (off = all maps, on = per lobby)"
         default: "off,on"
+      compare:
+        description: "Run 'speed': also compare all map totals (1 / 0)"
+        default: "1"
       stay:
         description: "Seconds to stay in each place"
         default: "120"
@@ -30,7 +33,7 @@ on:
         default: "StrawberryJam2021/3-Advanced/Vamp"
 
 concurrency:
-  group: browser-test
+  group: browser-test-${{ inputs.url }}
   cancel-in-progress: true
 
 jobs:
@@ -55,7 +58,8 @@ jobs:
           DIE_S: ${{ inputs.die_s }}
           MAP: ${{ inputs.map }}
           MY_CELESTE_URL: ${{ inputs.url || 'https://my-celeste.pages.dev' }}
-        run: xvfb-run -a -s "-screen 0 1280x800x24" node tools/browser_test.mjs
+          COMPARE: ${{ inputs.compare }}
+        run: xvfb-run -a -s "-screen 0 1280x800x24" node tools/${{ inputs.runs == 'speed' && 'speed_test' || 'browser_test' }}.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

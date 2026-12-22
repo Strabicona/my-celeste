@@ -64,6 +64,14 @@
 		<AOTWhitelist Include="mscorlib" />
 		<AOTWhitelist Include="netstandard" />
 
+		<!-- mod settings, sprite lists and dialog files (22 Dec 2026: faster start) -->
+		<AOTWhitelist Include="System.Private.Xml" />
+		<AOTWhitelist Include="System.Private.Xml.Linq" />
+		<AOTWhitelist Include="System.Linq" />
+		<AOTWhitelist Include="System.Text.RegularExpressions" />
+		<AOTWhitelist Include="System.Private.Uri" />
+		<AOTWhitelist Include="YamlDotNet" />
+
 		<AOTWhitelist Include="FNA" />
 		<AOTWhitelist Include="CelesteLoader" />
 		<AOTWhitelist Include="Celeste.Wasm.mm" />

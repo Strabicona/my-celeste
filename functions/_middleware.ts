@@ -217,6 +217,24 @@ export const onRequest = async (ctx: Ctx): Promise<Response> => {
 		return loginPage();
 	}
 
+	// the engine: stored brotli-packed, because Cloudflare takes at most 25 MiB
+	// per file; the browser unpacks it by itself (22 Dec 2026)
+	if (/^\/_framework\/dotnet\.native\.[a-z0-9]+\.wasm$/.test(url.pathname) && request.method === "GET") {
+		const packed = await env.ASSETS.fetch(new URL(url.pathname + ".br", url.origin));
+		if (packed.ok && !(packed.headers.get("Content-Type") || "").includes("text/html")) {
+			return withIsolation(
+				new Response(packed.body, {
+					headers: {
+						"Content-Type": "application/wasm",
+						"Content-Encoding": "br",
+						"Cache-Control": "private, max-age=31536000, immutable, no-transform",
+					},
+					encodeBody: "manual",
+				})
+			);
+		}
+	}
+
 	return withIsolation(await ctx.next());
 };
 

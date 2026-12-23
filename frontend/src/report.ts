@@ -130,12 +130,21 @@ function flushDump() {
 	if (!timer) timer = setTimeout(flush, 1500);
 }
 
+// startguard.ts listens here to every line printed until the title screen
+export const lineWatch: { fn: ((line: string) => void) | null } = { fn: null };
+const watched = (line: string) => {
+	try {
+		lineWatch.fn?.(line);
+	} catch {}
+};
+
 // anything the page or the game prints as an error
 const original = console.error.bind(console);
 console.error = (...args: unknown[]) => {
 	original(...args);
 	try {
 		const line = args.map(text).join(" ");
+		watched(line);
 		if (dumpLine(line)) return;
 		report("console", line);
 	} catch {}
@@ -148,6 +157,7 @@ for (const level of ["log", "warn", "info"] as const) {
 		orig(...args);
 		try {
 			const line = args.map(text).join(" ");
+			watched(line);
 			// clean-ups show a small note on screen (cleanup.ts)
 			if (dumpLine(line)) return;
 			if (line.startsWith("[gc] clean-up")) window.dispatchEvent(new CustomEvent("my-celeste-cleanup", { detail: line }));
@@ -162,6 +172,13 @@ for (const level of ["log", "warn", "info"] as const) {
 		} catch {}
 	};
 }
-addEventListener("error", (e) => report("page", (e as ErrorEvent).error || (e as ErrorEvent).message));
-addEventListener("unhandledrejection", (e) => report("promise", (e as PromiseRejectionEvent).reason));
+addEventListener("error", (e) => {
+	const what = (e as ErrorEvent).error || (e as ErrorEvent).message;
+	watched(text(what));
+	report("page", what);
+});
+addEventListener("unhandledrejection", (e) => {
+	watched(text((e as PromiseRejectionEvent).reason));
+	report("promise", (e as PromiseRejectionEvent).reason);
+});
 addEventListener("pagehide", () => flush());

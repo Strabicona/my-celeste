@@ -77,13 +77,13 @@ async function start(label, extra = "", timeoutS = 3600) {
 			await sleep(3000);
 		}
 		if (lines.some(([, t]) => STAGES.at(-1)[1].test(t))) break;
-		if (lines.some(([, t]) => /RuntimeError|TryStrategies/.test(t))) {
-			log("CRASHED:", lines.findLast(([, t]) => /RuntimeError|TryStrategies/.test(t))[1].slice(0, 300));
-			break;
-		}
+		// a broken start reloads itself (startguard.ts); wait for that to work out
+		if (lines.some(([, t]) => /\[stuck\] gave up/.test(t))) break;
 		await sleep(1000);
 	}
 	const r = { label, crashed: lines.some(([, t]) => /RuntimeError|TryStrategies/.test(t)) };
+	r.reloads = lines.filter(([, t]) => /\[stuck\] reload/.test(t)).map(([at, t]) => `${((at - t0) / 1000).toFixed(0)} s: ${t}`.slice(0, 250));
+	if (r.crashed || r.reloads.length) log("CRASHED:", JSON.stringify(r.reloads));
 	for (const [name, re] of STAGES) {
 		const hit = lines.findLast(([, t]) => re.test(t));
 		r[name] = hit ? +((hit[0] - t0) / 1000).toFixed(1) : null;
@@ -103,7 +103,12 @@ const summary = () => page.evaluate(async () => await globalThis.__myCeleste.sum
 
 // several addresses (comma separated) are timed in turns on the same machine,
 // each with its own Chrome profile
-const SITES = BASE.split(",").map((url, i) => ({ url: url.trim(), id: "v" + i }));
+const SITES = BASE.split(",").map((url, i) => ({
+	// "https://...#guardtest=crash1" adds that setting to the timed starts
+	url: url.trim().split("#")[0],
+	extra: url.includes("#") ? "&" + url.trim().split("#")[1] : "",
+	id: "v" + i,
+}));
 let base = SITES[0].url;
 const use = (site) => {
 	base = site.url;
@@ -128,7 +133,7 @@ for (let i = 1; i <= STARTS; i++)
 		use(site);
 		try {
 			await open();
-			results.push(await start(`${site.id} start${i}`, "", 600)); save();
+			results.push(await start(`${site.id} start${i}`, site.extra, 1500)); save();
 			await sleep(20000);
 			if (i === STARTS && process.env.COMPARE === site.id) {
 				const small = await summary();

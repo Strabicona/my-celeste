@@ -1,3 +1,4 @@
+import { guardStart } from "../startguard";
 import { fetchEngineFile } from "../enginefetch";
 import { DotnetHostBuilder, MonoConfig } from "./dotnetdefs";
 import { calculateXXH64, recursiveGetDirectory, rootFolder } from "../fs";
@@ -736,6 +737,7 @@ function startBreaks() {
 
 export async function play() {
 	event("play-begin");
+	guardStart();
 	gameState.playing = true;
 	gameState.initting = true;
 

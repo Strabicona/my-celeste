@@ -47,6 +47,10 @@ async function setLocalGameVersion(version: string) {
 }
 
 export async function removeLocalGame() {
+	// removed on purpose: not a sign of a full disk (space.ts)
+	try {
+		localStorage.removeItem("my-celeste-files-here");
+	} catch {}
 	for (const name of [...GAME_ITEMS, ".ContentExists", VERSION_FILE]) {
 		try {
 			await rootFolder.removeEntry(name, { recursive: true });

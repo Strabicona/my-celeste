@@ -58,6 +58,7 @@ import iconFolderZip from "@ktibow/iconset-material-symbols/folder-zip";
 import iconManufacturing from "@ktibow/iconset-material-symbols/manufacturing";
 import iconSettings from "@ktibow/iconset-material-symbols/settings";
 import { Settings } from "./settings";
+import { filesAreHere, spaceWarning } from "./space";
 import { Dialog } from "./ui/Dialog";
 import { event } from "./analytics";
 
@@ -200,6 +201,7 @@ const CloudIntro: Component<
 	{
 		busy: boolean;
 		status: string;
+		space: string;
 		percent: number;
 		showProgress: boolean;
 		needsSetup: boolean;
@@ -214,9 +216,11 @@ const CloudIntro: Component<
 	this.password = "";
 	this.busy = true;
 	this.status = "";
+	this.space = "";
 	this.percent = 0;
 	this.showProgress = false;
 	this.needsSetup = false;
+	if (profile) spaceWarning(initialHasContent && initialIsPatched).then((w) => (this.space = w));
 
 	// fresh = ignore this browser's copy of the game and download it again
 	const run = async (attempt = 1, fresh = false): Promise<void> => {
@@ -289,6 +293,7 @@ const CloudIntro: Component<
 					}
 				}
 
+				filesAreHere();
 				this.status = "Starting the engine...";
 				await this.start();
 
@@ -464,6 +469,7 @@ const CloudIntro: Component<
 			)}
 			{$if(use(this.showProgress), <Progress percent={use(this.percent)} />)}
 			{$if(use(this.status), <p>{use(this.status)}</p>)}
+			{$if(use(this.space), <div class="error">{use(this.space)}</div>)}
 		</div>
 	);
 };

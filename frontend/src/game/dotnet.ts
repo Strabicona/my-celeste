@@ -1,3 +1,4 @@
+import { fetchEngineFile } from "../enginefetch";
 import { DotnetHostBuilder, MonoConfig } from "./dotnetdefs";
 import { calculateXXH64, recursiveGetDirectory, rootFolder } from "../fs";
 import { SteamJS } from "../achievements";
@@ -259,14 +260,18 @@ async function loadRuntime(url: string) {
 			// print jit stats
 			`--jiterpreter-stats-enabled`,
 		])
-		.withResourceLoader((type, _name, defaultUri, _integrity, behavior) => {
+		.withResourceLoader((type, _name, defaultUri, integrity, behavior) => {
+			// a damaged copy in the browser's cache is fetched again (enginefetch.ts)
+			if (type === "assembly" || type === "globalization")
+				return fetchEngineFile(nativefetch, defaultUri, integrity || undefined);
+
 			// for split wasm
 			if (type === "dotnetwasm" && behavior === "dotnetwasm") {
 				return (async () => {
 					let idx = 0;
 
 					let fetchNext = async () => {
-						let res = await nativefetch(defaultUri + idx);
+						let res = await fetchEngineFile(nativefetch, defaultUri + idx, undefined, true);
 						idx++;
 						if (!res.body) throw new Error("no body in fetch response");
 						return res.status === 200 &&

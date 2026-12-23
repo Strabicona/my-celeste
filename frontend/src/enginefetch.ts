@@ -32,7 +32,7 @@ export async function fetchEngineFile(
 			// read it completely here: a copy cut short fails now, not later
 			const body = await res.arrayBuffer();
 			if (i > 0) report("engine", `${file} failed at first (${last}), a fresh copy worked (try ${i + 1})`);
-			return new Response(res.status === 404 ? null : body, { status: res.status, headers: res.headers });
+			return new Response(body, { status: res.status, headers: res.headers });
 		} catch (e) {
 			last = e;
 		}

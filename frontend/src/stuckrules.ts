@@ -8,6 +8,11 @@
 // - after "BEGIN LOAD", two "[gc] last minute" lines in a row with almost no
 //   memory used. Starts that worked never used less than 241 MB in a minute;
 //   stuck ones use 0-59 MB.
+// - the engine finds its own state broken and prints a thread dump. It then
+//   kills itself 3 s later and the page stops answering, so this one has to be
+//   acted on at once (24 Dec 2026: waiting for silence never got a chance on
+//   his PC). Never seen in a start that worked.
+export const FATAL = /mono-threads-state-machine\.c|, thread handle : |forcing abort \d+ms/;
 const CRASH = /RuntimeError|worker sent an error|TryStrategies|RunOneFrame\(\) Failed/;
 // lines that come from the page or the memory watcher, not from the loading game
 const NOT_GAME = /^\[(gc|saves|files|DOM|away|session|dreamland\.js|frames|autosave|stuck|0x)|MONO_WASM|^\s+at |thread handle|^\s*$/;
@@ -33,6 +38,7 @@ export class StuckRules {
 			this.done = true;
 			return "";
 		}
+		if (FATAL.test(text)) return "the engine froze itself: " + text.slice(0, 200);
 		if (CRASH.test(text)) {
 			this.crash ||= text.slice(0, 200);
 			this.wentOn = 0;

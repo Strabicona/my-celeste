@@ -30,6 +30,16 @@ function text(e: unknown): string {
 	}
 }
 
+// send everything now (the page is about to reload or freeze)
+export function flushNow() {
+	flushDump();
+	// kept here too, in case the page goes before they are sent
+	try {
+		localStorage.setItem(HELD_KEY, JSON.stringify(queue.slice(-300)));
+	} catch {}
+	flush();
+}
+
 async function flush() {
 	timer = null;
 	if (!queue.length) return;

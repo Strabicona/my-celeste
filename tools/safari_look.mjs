@@ -62,7 +62,12 @@ for (const base of process.env.MY_CELESTE_URL.split(",")) {
 				b.form.requestSubmit();
 			}, process.env.SITE_PASSWORD);
 			const o = await s.run(look);
-			if (ready || (Date.now() - t0) % 60000 < 11000) log(Math.round((Date.now() - t0) / 1000), "s", JSON.stringify(o));
+			// what the page holds, once: every visible part over the middle
+			if (o.text.includes("Checking") && Date.now() - t0 > 120000) {
+				log("cannot get past the password here");
+				break;
+			}
+			if (ready % 4 === 1 || (Date.now() - t0) % 60000 < 11000) log(Math.round((Date.now() - t0) / 1000), "s", JSON.stringify(o));
 			if (o.fps > 0 && o.scene?.managedMB > 0) ready++;
 			if (ready === 1 || ready === 6 || ready === 12) await s.shot(`results/${n}-ready${ready}.png`);
 			if (ready >= 12) break;

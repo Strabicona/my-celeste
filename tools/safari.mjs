@@ -45,6 +45,9 @@ export async function openSafari() {
 			}
 			// never the whole screen: the address bar shows the access key, and
 			// anyone can download this repository's test results (27 Dec 2026)
+			try {
+				execSync(`screencapture -x -R 0,140,1000,540 ${file.replace(".png", "-real.png")}`);
+			} catch {}
 		},
 		close: async () => {
 			await call("DELETE", base).catch(() => {});

@@ -1,4 +1,5 @@
 import { guardStart } from "../startguard";
+import { guardLevels } from "../levelguard";
 import { fetchEngineFile } from "../enginefetch";
 import { DotnetHostBuilder, MonoConfig } from "./dotnetdefs";
 import { calculateXXH64, recursiveGetDirectory, rootFolder } from "../fs";
@@ -594,6 +595,9 @@ export const sceneInfo = {
 	managedMB: 0,
 	saving: 0, // 1 while the game is writing its save files
 	saves: 0, // how many saves the game has finished since it started
+	name: "", // the game's own name for the screen (Level, LevelLoader...)
+	map: "",
+	frames: 0, // frames the game has drawn; stands still when it is frozen
 };
 
 // called each time the game finishes writing its save files
@@ -602,9 +606,10 @@ export const gameEvents = { onSaved: () => {} };
 function monitorScene(): () => void {
 	let stop = false;
 	exports.CelesteLoader.WatchScene((info: string) => {
-		const [state, gen0, gen1, gen2, pause, mb, saving] = info.split("|").map(Number);
+		const parts = info.split("|");
+		const [state, gen0, gen1, gen2, pause, mb, saving] = parts.map(Number);
 		const wasSaving = sceneInfo.saving;
-		Object.assign(sceneInfo, { state, gen0, gen1, gen2, gcPauseMs: pause, managedMB: mb, saving: saving || 0 });
+		Object.assign(sceneInfo, { state, gen0, gen1, gen2, gcPauseMs: pause, managedMB: mb, saving: saving || 0, name: parts[7] || "", map: parts[8] || "", frames: Number(parts[9]) || 0 });
 		if (wasSaving && !sceneInfo.saving) {
 			sceneInfo.saves++;
 			try {
@@ -676,6 +681,7 @@ function startSlimMaps() {
 		async (r: string) => {
 			console.log("[slim] " + r);
 			if (!r.startsWith("restart")) {
+				guardLevels(() => sceneInfo);
 				preloadGravity();
 				return;
 			}
@@ -694,6 +700,7 @@ function startSlimMaps() {
 	if (!testing) return;
 	const t = (globalThis as any).__myCeleste;
 	t.load = (sid: string) => exports.CelesteLoader.TestLoad(sid);
+	t.back = (lobby: string) => exports.CelesteLoader.TestReturn(lobby);
 	t.summary = () => exports.CelesteLoader.TestSummary();
 	t.dropAllMaps = () => exports.CelesteLoader.TestDropAllMaps();
 	t.relinker = (clear: boolean) => exports.CelesteLoader.TestRelinker(clear);

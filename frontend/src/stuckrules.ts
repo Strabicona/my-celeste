@@ -15,7 +15,7 @@
 export const FATAL = /mono-threads-state-machine\.c|, thread handle : |forcing abort \d+ms/;
 const CRASH = /RuntimeError|worker sent an error|TryStrategies|RunOneFrame\(\) Failed/;
 // lines that come from the page or the memory watcher, not from the loading game
-const NOT_GAME = /^\[(gc|saves|files|DOM|away|session|dreamland\.js|frames|autosave|stuck|0x)|MONO_WASM|^\s+at |thread handle|^\s*$/;
+const NOT_GAME = /^\[(gc|saves|files|DOM|away|session|dreamland\.js|frames|autosave|stuck|level|0x)|MONO_WASM|^\s+at |thread handle|^\s*$/;
 const SILENT_MS = 30_000;
 const SILENT_MODS_MS = 180_000;
 const LOW_MB = 60;

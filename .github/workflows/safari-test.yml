@@ -1,0 +1,48 @@
+name: Safari test
+
+# The real Safari on a Mac, on the hidden Strawberry Jam test link (throwaway
+# saves). Started by hand.
+
+on:
+  workflow_dispatch:
+    inputs:
+      script:
+        description: "safari_probe or safari_test"
+        default: "safari_test"
+      url:
+        description: "Address to test"
+        default: "https://my-celeste.pages.dev"
+      cycles:
+        description: "How many times to go map -> lobby"
+        default: "4"
+      extra:
+        description: "More settings for the link (e.g. &levelfake=1)"
+        default: ""
+  push:
+    branches: [level-guard]
+    paths: [tools/safari_probe.mjs]
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Turn on Safari's test mode
+        run: |
+          sw_vers; sysctl -n hw.memsize machdep.cpu.brand_string
+          sudo safaridriver --enable
+      - name: Run
+        env:
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+          MY_CELESTE_URL: ${{ inputs.url }}
+          CYCLES: ${{ inputs.cycles }}
+          EXTRA: ${{ inputs.extra }}
+        run: node tools/${{ inputs.script || 'safari_probe' }}.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: safari-test
+          path: results/

@@ -26,7 +26,7 @@ function setCount(n: number) {
 }
 
 let box: HTMLDivElement | null = null;
-function show(text: string, button = false) {
+export function show(text: string, button = false) {
 	box?.remove();
 	box = document.createElement("div");
 	box.id = "my-celeste-startguard";
@@ -49,7 +49,7 @@ function show(text: string, button = false) {
 	document.body.append(box);
 }
 
-function reload(play = true) {
+export function reload(play = true) {
 	const u = new URL(location.href);
 	if (play) u.searchParams.set("autoplay", "1");
 	else u.searchParams.set("again", String(Date.now()));

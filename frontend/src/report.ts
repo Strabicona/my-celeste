@@ -84,11 +84,17 @@ try {
 // save problems have their own, larger budget: the general one (40) is used up
 // by the startup messages, which hid every "sync failed" (found 19 Nov 2026)
 let savesSent = 0;
+// so do the [level] lines: what the game does between two places (27 Dec
+// 2026: the budget was used up when a lobby did not load)
+let levelsSent = 0;
 export function report(step: string, e: unknown) {
 	const important = step === "saves" || /\[saves\]|sync failed/.test(text(e).slice(0, 200));
 	if (important) {
 		if (savesSent >= 300) return;
 		savesSent++;
+	} else if (step === "level" || step === "autoreload") {
+		if (levelsSent >= 300) return;
+		levelsSent++;
 	} else if (step !== "health") {
 		if (sent >= MAX) return;
 		sent++;
@@ -142,7 +148,10 @@ function flushDump() {
 
 // startguard.ts listens here to every line printed until the title screen
 export const lineWatch: { fn: ((line: string) => void) | null } = { fn: null };
+// test links: the last lines, for a test browser that cannot read the console
+const testLines: string[] | null = /^test/.test(new URLSearchParams(location.search).get("mods") || "") ? ((globalThis as any).__lines = []) : null;
 const watched = (line: string) => {
+	if (testLines && testLines.push(line.slice(0, 600)) > 4000) testLines.splice(0, 1000);
 	try {
 		lineWatch.fn?.(line);
 	} catch {}
@@ -168,6 +177,12 @@ for (const level of ["log", "warn", "info"] as const) {
 		try {
 			const line = args.map(text).join(" ");
 			watched(line);
+			if (line.startsWith("[level]")) {
+				report("level", line);
+				return;
+			}
+			// past the title screen the start's messages no longer count
+			if (line.startsWith("[slim] on:")) sent = 0;
 			// clean-ups show a small note on screen (cleanup.ts)
 			if (dumpLine(line)) return;
 			if (line.startsWith("[gc] clean-up")) window.dispatchEvent(new CustomEvent("my-celeste-cleanup", { detail: line }));

@@ -473,11 +473,12 @@ public static partial class CelesteLoader
             while (true)
             {
                 int state = 0;
+                object seen = null;
                 try
                 {
                     if (sceneProp == null && celeste != null)
                         sceneProp = celeste.GetType("Monocle.Engine")?.GetProperty("Scene", BindingFlags.Static | BindingFlags.Public);
-                    var scene = sceneProp?.GetValue(null);
+                    var scene = seen = sceneProp?.GetValue(null);
                     if (scene != null && scene.GetType().FullName == "Celeste.Level")
                     {
                         var paused = scene.GetType().GetField("Paused", BindingFlags.Instance | BindingFlags.Public);
@@ -538,7 +539,8 @@ public static partial class CelesteLoader
                 string info = state + "|" + GC.CollectionCount(0) + "|" + GC.CollectionCount(1) + "|" + GC.CollectionCount(2)
                     + "|" + (long)GC.GetTotalPauseDuration().TotalMilliseconds
                     + "|" + (GC.GetTotalMemory(false) / (1024 * 1024))
-                    + "|" + saving;
+                    + "|" + saving
+                    + "|" + WatchLevel(seen);
                 if (callback(info)) break;
                 await Task.Delay(frozen != null ? 50 : 250);
             }

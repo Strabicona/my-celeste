@@ -50,7 +50,7 @@ export function guardLevels(scene: () => Scene) {
 	let counted = count();
 
 	if (counted) {
-		show(`The game got stuck loading a level, so it started again by itself (try ${counted} of ${MAX}). Your progress is saved: open your file and press Continue.`);
+		show("The game got stuck, so it started again by itself. Open your file and press Continue to go back to your last save.");
 		const mine = document.getElementById("my-celeste-startguard");
 		setTimeout(() => mine?.remove(), 30_000);
 	}
@@ -60,10 +60,11 @@ export function guardLevels(scene: () => Scene) {
 		acted = true;
 		const s = scene();
 		const msg = `${why} (${s.name} ${s.map}, ${Math.round(inScene / 1000)} s)`;
-		if (counted >= MAX) {
+		// a frozen page cannot show a button that works, so that one always reloads
+		if (counted >= MAX && !fatal) {
 			console.log("[level] gave up: " + msg);
 			report("autoreload", `level: gave up after ${MAX} reloads: ${msg}`);
-			show(`${place(s)} does not load, also after ${MAX} automatic restarts. Your progress is saved.`, true);
+			show(`${place(s)} does not load, also after ${MAX} automatic restarts. Your last save was not touched.`, true);
 			setCount(0);
 			flushNow();
 			return;
@@ -72,7 +73,8 @@ export function guardLevels(scene: () => Scene) {
 		setCount(counted);
 		console.log("[level] reloading: " + msg);
 		report("autoreload", `level: reload ${counted} of ${MAX}: ${msg}`);
-		show(`The game got stuck loading ${place(s)}. Starting it again by itself (try ${counted} of ${MAX})...`);
+		if (fatal) show("The game froze. Starting it again by itself...");
+		else show(`The game got stuck loading ${place(s)}. Starting it again by itself (try ${counted} of ${MAX})...`);
 		setTimeout(flushNow, 200);
 		if (fatal) {
 			// the page stops 3 s after this one

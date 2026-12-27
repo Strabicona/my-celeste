@@ -402,20 +402,29 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
 	}
 
 	// --- error reports from the page (so problems on a phone can be read here) ---
-	// POST /api/report  body: {entries: [{time, step, message, device}]}; keeps the last 60
+	// POST /api/report  body: {entries: [{time, step, message, device}]}; keeps the last 300
 	if (path[0] === "report" && req.method === "POST") {
 		const body = (await req.json().catch(() => null)) as { entries?: unknown[] } | null;
-		const incoming = (body?.entries || [])
-			.slice(0, 20)
+		// the page can hold up to 300 while offline and sends them in one go
+		// (27 Dec 2026: only the first 20 of a delivery were kept)
+		const incoming = (body?.entries || []).slice(0, 300).map((e: any) => {
 			// thread dumps (step "dump") keep up to 24000 characters (20 Dec 2026)
-			.map((e) => JSON.stringify(e).slice(0, (e as any)?.step === "dump" ? 24000 : 4000))
-			.map((t) => JSON.parse(t.endsWith("}") ? t : JSON.stringify({ cut: t })));
-		// health samples (once a minute while playing) go in their own list, so
-		// they never push errors out
-		for (const [key, keep, entries] of [
-			["errors", 300, incoming.filter((e: any) => e?.step !== "health")],
-			["health", 240, incoming.filter((e: any) => e?.step === "health")],
-		] as [string, number, unknown[]][]) {
+			const t = JSON.stringify(e).slice(0, e?.step === "dump" ? 24000 : 4000);
+			return {
+				// health samples (once a minute while playing) go in their own
+				// list, so they never push errors out; so do the hidden test
+				// links (27 Dec 2026: a day of tests pushed out all of his)
+				list: (e?.step === "health" ? "health" : "errors") + (/^test/.test(String(e?.link || "")) ? "-test" : ""),
+				entry: JSON.parse(t.endsWith("}") ? t : JSON.stringify({ cut: t })),
+			};
+		});
+		for (const [key, keep] of [
+			["errors", 300],
+			["health", 240],
+			["errors-test", 300],
+			["health-test", 240],
+		] as [string, number][]) {
+			const entries = incoming.filter((i) => i.list === key).map((i) => i.entry);
 			if (!entries.length) continue;
 			const row = await db.prepare("SELECT value FROM meta WHERE key = ?").bind(key).first<{ value: string }>();
 			const all = [...(row ? JSON.parse(row.value) : []), ...entries].slice(-keep);

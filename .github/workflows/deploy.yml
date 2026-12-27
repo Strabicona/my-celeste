@@ -2,6 +2,11 @@ name: Build and publish my-celeste
 
 on:
   workflow_dispatch:
+    inputs:
+      cloud_only:
+        description: "Leave the GitHub address alone (for changes in functions/ only, while someone plays)"
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -88,7 +93,7 @@ jobs:
   github-pages:
     name: Publish to GitHub Pages
     needs: build-and-deploy
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && !inputs.cloud_only
     runs-on: ubuntu-latest
     permissions:
       pages: write

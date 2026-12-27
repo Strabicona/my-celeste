@@ -3,8 +3,8 @@ import fs from "node:fs";
 import { openSafari, sleep } from "./safari.mjs";
 fs.mkdirSync("results", { recursive: true });
 const s = await openSafari();
-await s.go("https://strabicona.github.io/my-celeste/404-test");
-await sleep(3000);
+await s.go("https://strabicona.github.io/my-celeste/?mods=test");
+await sleep(9000);
 for (const [name, kind, how, opts] of [
 	["2d-raf", "2d", "raf", {}],
 	["gl-raf", "webgl2", "raf", {}],
@@ -14,6 +14,7 @@ for (const [name, kind, how, opts] of [
 ]) {
 	await s.run(
 		(kind, how, opts) => {
+			window.__drawn = "-";
 			document.body.innerHTML = '<canvas id="c" width="640" height="360" style="position:fixed;left:200px;top:200px;width:640px;height:360px"></canvas>';
 			document.body.style.background = "white";
 			const c = document.getElementById("c");
@@ -21,6 +22,7 @@ for (const [name, kind, how, opts] of [
 				const go = (c) => {
 					const g = c.getContext(kind, opts);
 					let n = 0;
+					if (how !== "page") setInterval(() => self.postMessage(n), 500);
 					const draw = () => {
 						n++;
 						if (kind === "2d") (g.fillStyle = "red"), g.fillRect(0, 0, 640, 360);
@@ -38,6 +40,9 @@ for (const [name, kind, how, opts] of [
 				(0, eval)(code)(window, kind, how, opts);
 			} else {
 				const w = new Worker(URL.createObjectURL(new Blob([`${code}(self, ${JSON.stringify(kind)}, ${JSON.stringify(how)}, ${JSON.stringify(opts)})`])));
+				window.__drawn = -1;
+				w.onmessage = (e) => (window.__drawn = e.data);
+				w.onerror = (e) => (window.__drawn = "error " + e.message);
 				const o = c.transferControlToOffscreen();
 				w.postMessage(o, [o]);
 			}
@@ -52,7 +57,7 @@ for (const [name, kind, how, opts] of [
 		t.width = t.height = 8;
 		const g = t.getContext("2d");
 		g.drawImage(document.getElementById("c"), 0, 0, 8, 8);
-		return [...g.getImageData(4, 4, 1, 1).data].join(",");
+		return [...g.getImageData(4, 4, 1, 1).data].join(",") + " drawn " + window.__drawn;
 	});
 	console.log(name, "page reads", px);
 	await s.shot(`results/${name}.png`);

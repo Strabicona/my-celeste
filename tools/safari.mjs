@@ -43,8 +43,10 @@ export async function openSafari() {
 			} catch (e) {
 				console.log("no page picture:", e.message);
 			}
+			// never the whole screen: the address bar shows the access key, and
+			// anyone can download this repository's test results (27 Dec 2026)
 			try {
-				execSync(`screencapture -x ${file.replace(".png", "-screen.png")}`);
+				execSync(`screencapture -x -R 0,140,1000,540 ${file.replace(".png", "-real.png")}`);
 			} catch {}
 		},
 		close: async () => {

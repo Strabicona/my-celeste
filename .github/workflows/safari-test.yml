@@ -18,6 +18,9 @@ on:
       copies:
         description: "Several at once, e.g. [1,2,3]"
         default: "[1]"
+      mac:
+        description: "Kind of Mac"
+        default: "macos-26"
       extra:
         description: "More settings for the link (e.g. &levelfake=1)"
         default: ""
@@ -31,7 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         n: ${{ fromJSON(inputs.copies || '[1]') }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.mac || 'macos-26' }}
     timeout-minutes: 180
     permissions:
       contents: read

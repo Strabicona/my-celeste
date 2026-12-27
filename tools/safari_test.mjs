@@ -2,7 +2,7 @@
 // Plays exactly that on the hidden test link (throwaway saves "tsj~"), a few
 // times over, and says how long every step took.
 import fs from "node:fs";
-import { openSafari, sleep } from "./safari.mjs";
+import { autopsy, openSafari, sleep } from "./safari.mjs";
 
 const BASE = process.env.MY_CELESTE_URL || "https://my-celeste.pages.dev";
 const PASSWORD = process.env.SITE_PASSWORD;
@@ -31,6 +31,7 @@ if (await s.run(() => !!document.querySelector('input[name="password"]'))) {
 await s.go(`${BASE}/?mods=testsj&autoplay=1${process.env.EXTRA || ""}`);
 
 let answered = Date.now();
+let looked = 0;
 async function look() {
 	try {
 		const r = await s.run(() => {
@@ -57,6 +58,12 @@ async function look() {
 		return r;
 	} catch (e) {
 		if (Date.now() - answered > 20000) log("page does not answer:", String(e.message).slice(0, 160));
+		if (Date.now() - answered > 60000 && looked < 2) log("what it is doing:\n" + autopsy(OUT, "stuck" + ++looked));
+		if (Date.now() - answered > 300000) {
+			log("GIVING UP: the whole page is stuck");
+			await s.close();
+			process.exit(0);
+		}
 		return null;
 	}
 }

@@ -15,6 +15,9 @@ on:
       cycles:
         description: "How many times to go map -> lobby"
         default: "4"
+      copies:
+        description: "Several at once, e.g. [1,2,3]"
+        default: "[1]"
       extra:
         description: "More settings for the link (e.g. &levelfake=1)"
         default: ""
@@ -24,6 +27,10 @@ on:
 
 jobs:
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: ${{ fromJSON(inputs.copies || '[1]') }}
     runs-on: macos-26
     timeout-minutes: 180
     permissions:
@@ -44,5 +51,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: safari-test
+          name: safari-test-${{ matrix.n }}
           path: results/

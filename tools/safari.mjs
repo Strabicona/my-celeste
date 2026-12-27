@@ -13,7 +13,7 @@ export async function openSafari() {
 			method,
 			headers: { "Content-Type": "application/json" },
 			body: body === undefined ? undefined : JSON.stringify(body),
-			signal: AbortSignal.timeout(120000),
+			signal: AbortSignal.timeout(45000),
 		});
 		const j = await r.json();
 		if (j.value?.error) throw new Error(`${j.value.error}: ${j.value.message}`);
@@ -21,7 +21,7 @@ export async function openSafari() {
 	};
 	const s = await call("POST", "/session", { capabilities: { alwaysMatch: { browserName: "safari" } } });
 	const base = "/session/" + s.sessionId;
-	await call("POST", base + "/timeouts", { script: 60000, pageLoad: 90000 });
+	await call("POST", base + "/timeouts", { script: 40000, pageLoad: 90000 });
 	await call("POST", base + "/window/rect", { x: 0, y: 30, width: 1280, height: 800 }).catch(() => {});
 	return {
 		version: s.capabilities.browserVersion,
@@ -52,4 +52,21 @@ export async function openSafari() {
 			driver.kill();
 		},
 	};
+}
+
+// what a page that stopped answering is doing: the Mac's own stack pictures
+// of Safari's page processes, and how full the memory is
+export function autopsy(dir, label) {
+	const sh = (c) => {
+		try {
+			return execSync(c, { encoding: "utf8", timeout: 120000, maxBuffer: 1e9 });
+		} catch (e) {
+			return String(e.stdout || e.message);
+		}
+	};
+	let out = sh("top -l 2 -n 12 -o mem -stats pid,command,cpu,mem,state,threads | tail -28") + sh("sysctl vm.swapusage; vm_stat | head -12; memory_pressure | tail -3");
+	const pids = sh("pgrep -f com.apple.WebKit.WebContent").trim().split("\n").filter(Boolean);
+	for (const pid of pids) sh(`sudo sample ${pid} 4 -mayDie -file ${dir}/${label}-${pid}.txt; sudo chmod 644 ${dir}/${label}-${pid}.txt`);
+	fs.writeFileSync(`${dir}/${label}-memory.txt`, out);
+	return out;
 }

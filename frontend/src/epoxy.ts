@@ -31,7 +31,18 @@ async function instantiate() {
 	initted = true;
 }
 
-async function tryInit() {
+// One start at a time (27 Dec 2026). Two requests at the same moment used to
+// start it twice: the second copy replaced the first one's memory while it was
+// in use, and it could then loop forever and freeze the whole page (seen from
+// inside a stuck Safari: endless loop in the proxy's "connected" event).
+let starting: Promise<void> | null = null;
+function tryInit(): Promise<void> {
+	return (starting ||= initNow().finally(() => {
+		starting = null;
+	}));
+}
+
+async function initNow() {
 	if (!initted) {
 		if (epoxyVersion === store.epoxyVersion) {
 			await instantiate();

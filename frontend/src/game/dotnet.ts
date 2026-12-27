@@ -346,11 +346,14 @@ async function afterRuntime() {
 			try {
 				return await nativefetch(...args);
 			} catch (e) {
-				bypassLog(
-					"native fetch failed for",
-					args,
-					", fetching with epoxy instead"
-				);
+				// Not through the proxy (27 Dec 2026). What fails here is
+				// either this site's own storage while offline (it tries again
+				// by itself) or a mod looking for updates, which the browser
+				// refuses and this fixed set of mods does not need. The proxy
+				// could freeze the whole page (see epoxy.ts tryInit).
+				const at = typeof args[0] === "string" ? args[0] : (args[0] as any)?.url || String(args[0]);
+				bypassLog("[net] no answer from " + at.split("?")[0].slice(0, 120));
+				throw e;
 			}
 		} else if (downloadsFolder != null) {
 			let last = args[0].split("/").pop()!;

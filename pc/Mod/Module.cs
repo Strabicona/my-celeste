@@ -42,6 +42,7 @@ public class MyCelestePCModule : EverestModule
         On.Monocle.Engine.RenderCore += Render;
         On.Celeste.Level.UpdateTime += UpdateTime;
         Rafa.On = Read("rafa.txt") == "1";
+        Hair.Load();
         Tuning.Load();
         Selftest.Begin(link);
         Log("loaded" + (Rafa.On ? ", Rafa controls on" : ""));
@@ -54,6 +55,7 @@ public class MyCelestePCModule : EverestModule
         On.Celeste.Level.UpdateTime -= UpdateTime;
         Rafa.Undo();
         Tuning.Unload();
+        Hair.Unload();
     }
     internal static void Log(string s) => Logger.Log(LogLevel.Info, "MyCelestePC", s);
     static string Read(string f) { try { var p = Path.Combine(link, f); return File.Exists(p) ? File.ReadAllText(p).Trim() : ""; } catch { return null; } }

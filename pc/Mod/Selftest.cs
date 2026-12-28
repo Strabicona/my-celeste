@@ -92,6 +92,7 @@ static class Selftest
             var level = Engine.Scene as Level;
             if (timedOut || level == null) { Say("FAILED: " + area.SID + " did not open, scene is " + Engine.Scene?.GetType().Name); continue; }
             Say("opened " + area.SID + ", " + level.Entities.Count + " things in the room");
+            if (level.Tracker.GetEntity<Player>() is { } who) Say($"  dashes {who.Dashes}, hair {who.Hair.Color}");
             yield return Wait(6); Picture(area.SID.Replace('/', '_'));
             Measure(); yield return Wait(8);
             Say($"  standing 8 s: {frames * 1000 / total:0.0} fps, longest frame {longest:0} ms");

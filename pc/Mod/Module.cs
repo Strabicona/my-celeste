@@ -42,6 +42,7 @@ public class MyCelestePCModule : EverestModule
         On.Monocle.Engine.RenderCore += Render;
         On.Celeste.Level.UpdateTime += UpdateTime;
         Rafa.On = Read("rafa.txt") == "1";
+        Selftest.Begin(link);
         Log("loaded" + (Rafa.On ? ", Rafa controls on" : ""));
     }
     public override void Unload()
@@ -60,7 +61,7 @@ public class MyCelestePCModule : EverestModule
     static void Update(On.Monocle.Engine.orig_Update orig, Engine self, GameTime time)
     {
         orig(self, time);
-        try { Tick(self); }
+        try { Selftest.Tick(); Tick(self); }
         catch (Exception e) { if (!failed) { failed = true; Logger.Log(LogLevel.Error, "MyCelestePC", e.ToString()); } }
     }
 
@@ -76,6 +77,7 @@ public class MyCelestePCModule : EverestModule
                 var p = s.Split(new[] { '|' }, 2);
                 if (p[0] != state) Log("cloud: " + s);
                 state = p[0]; stateText = p.Length > 1 ? p[1] : "";
+                sentAfterSave = away && saved && state == "ok" && stateText != "";
             }
             gameKeys = KeysThatPlay();
             if (Rafa.On) Rafa.Check();
@@ -115,6 +117,13 @@ public class MyCelestePCModule : EverestModule
             else saved = Save(level);
         }
     }
+    // for Selftest
+    internal static bool IsAway => away;
+    internal static bool HasSaved => away && saved;
+    internal static bool Sent => sentAfterSave;
+    internal static string SentAt => stateText;
+    static bool sentAfterSave;
+    internal static void PretendIdle() { away = false; sentAfterSave = false; lastInput = DateTime.UtcNow.AddSeconds(-IDLE_SECONDS - 1); }
     static void Played(DateTime now)
     {
         lastInput = now;

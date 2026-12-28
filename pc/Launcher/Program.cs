@@ -61,7 +61,7 @@ namespace MyCeleste
         public Main(string root, string self, string[] args)
         {
             this.root = root; this.self = self; this.args = args;
-            test = args.Contains("--test");
+            test = args.Contains("--test") || args.Contains("--selftest");
             data = Path.Combine(root, test ? "Data-test" : "Data");
             Directory.CreateDirectory(Path.Combine(root, "Data")); Directory.CreateDirectory(Path.Combine(data, "link"));
             Util.LogFile = Path.Combine(data, "launcher.log");
@@ -175,7 +175,31 @@ namespace MyCeleste
                 }
             });
             Shortcut();
+            // asked for by a file (Claude's check after a change): unlock, then
+            // test every pack on the throwaway save, then open normally again
+            var ask = Path.Combine(root, "Data", "selftest-request.txt");
+            if (!test && File.Exists(ask))
+            {
+                Unlocked(() => cloud.List().Count);
+                File.Delete(ask); Relaunch("--selftest"); return;
+            }
+            if (args.Contains("--selftest")) { Selftest(); return; }
             Say(online ? "Pick a map pack." : "No internet: you can play, your save goes up later.");
+        }
+        void Relaunch(string how)
+        {
+            Process.Start(new ProcessStartInfo(self, how + " --updated") { UseShellExecute = false, WorkingDirectory = root });
+            Ui(() => { busy = false; playing = false; Close(); });
+        }
+        string testing;
+        void Selftest()
+        {
+            foreach (Dictionary<string, object> p in (List<object>)manifest["packs"])
+                try { testing = Json.S(p, "pack"); Util.Log("[selftest] " + testing); Play(testing, Json.S(p, "label")); Util.Log("[selftest] " + testing + " ended: " + status.Text); }
+                catch (Exception e) { Util.Log("[selftest] FAILED " + testing + ": " + e); }
+                finally { playing = false; }
+            Util.WriteText(Path.Combine(data, "selftest-done.txt"), DateTime.Now.ToString());
+            Relaunch("");
         }
         string ModFile { get { return Path.Combine(root, "Data", "MyCelestePC.zip"); } }
         static Button Button(string text, int w, int h)
@@ -254,6 +278,7 @@ namespace MyCeleste
                 psi.EnvironmentVariables["EVEREST_SAVEPATH"] = data;
                 psi.EnvironmentVariables["EVEREST_DISABLE_UPDATER"] = "1";
                 psi.EnvironmentVariables["MY_CELESTE_LINK"] = link;
+                if (testing != null) psi.EnvironmentVariables["MY_CELESTE_SELFTEST"] = testing;
                 Util.Log("[game] starting " + pack);
                 Process.Start(psi);
                 Ui(() => WindowState = FormWindowState.Minimized);

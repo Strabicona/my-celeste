@@ -686,6 +686,7 @@ function startSlimMaps() {
 			if (!r.startsWith("restart")) {
 				guardLevels(() => sceneInfo);
 				preloadGravity();
+				purpleHair();
 				return;
 			}
 			try {
@@ -702,6 +703,7 @@ function startSlimMaps() {
 	);
 	if (!testing) return;
 	const t = (globalThis as any).__myCeleste;
+	t.hair = () => exports.CelesteLoader.TestHair();
 	t.load = (sid: string) => exports.CelesteLoader.TestLoad(sid);
 	t.back = (lobby: string) => exports.CelesteLoader.TestReturn(lobby);
 	t.summary = () => exports.CelesteLoader.TestSummary();
@@ -715,6 +717,15 @@ function preloadGravity() {
 	exports.CelesteLoader.PreloadGravity().then(
 		(r: string) => console.log("[gravity] " + r),
 		(e: unknown) => console.warn("[gravity] could not load:", e)
+	);
+}
+
+// Madeline's purple hair (loader/Hair.cs)
+function purpleHair() {
+	if (!exports.CelesteLoader.SetHair) return;
+	exports.CelesteLoader.SetHair().then(
+		(r: string) => console.log("[hair] " + r),
+		(e: unknown) => console.warn("[hair] could not set:", e)
 	);
 }
 

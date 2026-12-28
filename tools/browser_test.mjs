@@ -232,6 +232,18 @@ for (run of RUNS) {
 			fs.writeFileSync(`${OUT}/results.json`, JSON.stringify(results, null, 1));
 			continue;
 		}
+		// 28 Dec 2026: purple hair
+		if (run === "hair") {
+			await enter(MAP_A);
+			await sleep(8000);
+			r.hair = await page.evaluate(async () => await globalThis.__myCeleste.hair());
+			r.hairLines = consoleLines.filter((l) => l.startsWith("[hair]"));
+			await page.screenshot({ path: `${OUT}/${run}-level.png` });
+			log("hair", JSON.stringify(r, null, 1));
+			results[run] = r;
+			fs.writeFileSync(`${OUT}/results.json`, JSON.stringify(results, null, 1));
+			continue;
+		}
 		// 9 Dec 2026: Rafa's keys switched on the spot, inside a level
 		if (run === "rafa") {
 			await enter(MAP_A);

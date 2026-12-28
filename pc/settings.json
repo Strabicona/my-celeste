@@ -1,0 +1,11 @@
+{
+  "everest": {
+    "version": 6662,
+    "url": "https://github.com/EverestAPI/Everest/releases/download/stable-1.6662.0/main.zip",
+    "sha256": "365256741ed8982e3512fb8afa233feee1a18900073776b7edf2cd0b1872c1ba"
+  },
+  "packs": [
+    { "label": "Strawberry Jam", "pack": "mods-sj" },
+    { "label": "D-Sides", "pack": "mods-ds" }
+  ]
+}

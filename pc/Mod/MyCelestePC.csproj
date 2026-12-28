@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>12</LangVersion>
+    <AssemblyName>MyCelestePC</AssemblyName>
+    <RootNamespace>MyCelestePC</RootNamespace>
+    <DebugType>none</DebugType>
+    <Deterministic>true</Deterministic>
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+    <CelesteLibs Condition="'$(CelesteLibs)' == ''">../lib-stripped</CelesteLibs>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(CelesteLibs)/Celeste.dll" Private="false" />
+    <Reference Include="$(CelesteLibs)/MMHOOK_Celeste.dll" Private="false" />
+    <Reference Include="$(CelesteLibs)/FNA.dll" Private="false" />
+    <Reference Include="$(CelesteLibs)/MonoMod.RuntimeDetour.dll" Private="false" />
+    <Reference Include="$(CelesteLibs)/MonoMod.Utils.dll" Private="false" />
+    <Reference Include="$(CelesteLibs)/YamlDotNet.dll" Private="false" />
+  </ItemGroup>
+</Project>

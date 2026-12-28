@@ -1,0 +1,6 @@
+- Name: MyCelestePC
+  Version: 1.0.0
+  DLL: MyCelestePC.dll
+  Dependencies:
+    - Name: EverestCore
+      Version: 1.6000.0

@@ -1,0 +1,54 @@
+name: Publish the PC version
+
+# Builds the launcher and the in-game part (pc/) and puts them in the "pc"
+# release, where every PC launcher looks for updates. Does not touch the site.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["pc/**", ".github/workflows/pc.yml"]
+
+concurrency:
+  group: pc
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build
+        run: |
+          set -e
+          v=$(jq -r .everest.version pc/settings.json)
+          curl -sSfL -o /tmp/lib.zip "https://github.com/EverestAPI/Everest/releases/download/stable-1.$v.0/lib-stripped.zip"
+          unzip -q /tmp/lib.zip -d /tmp/lib
+          dotnet build pc/Launcher -c Release
+          dotnet build pc/Mod -c Release -p:CelesteLibs=/tmp/lib/lib-stripped
+          mkdir -p out/mod
+          cp pc/Mod/everest.yaml pc/Mod/bin/Release/net8.0/MyCelestePC.dll out/mod/
+          touch -d 2026-01-01 out/mod/*
+          (cd out/mod && TZ=UTC zip -X ../mod.zip everest.yaml MyCelestePC.dll)
+          cp "pc/Launcher/bin/Release/net48/Celeste Launcher.exe" out/launcher.exe
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          cd out
+          l=$(sha256sum launcher.exe | cut -d' ' -f1); m=$(sha256sum mod.zip | cut -d' ' -f1)
+          mv launcher.exe "launcher-${l:0:10}.exe"; mv mod.zip "mod-${m:0:10}.zip"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/pc"
+          jq --arg l "$l" --arg m "$m" --arg lu "$base/launcher-${l:0:10}.exe" --arg mu "$base/mod-${m:0:10}.zip" --arg b "$GITHUB_SHA" \
+            '. + {build:$b, launcher:{url:$lu,sha256:$l}, mod:{url:$mu,sha256:$m}}' ../pc/settings.json > version.json
+          cat version.json
+          gh release view pc >/dev/null 2>&1 || gh release create pc --title "PC version" --notes "Files the PC launcher updates itself from. No game files." --latest=false
+          gh release upload pc launcher-*.exe mod-*.zip --clobber
+          gh release upload pc version.json --clobber

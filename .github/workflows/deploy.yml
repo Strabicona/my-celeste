@@ -10,6 +10,10 @@ on:
   push:
     branches:
       - main
+    # the PC version has its own workflow (pc.yml) and never touches the site
+    paths-ignore:
+      - "pc/**"
+      - ".github/workflows/pc.yml"
 
 concurrency:
   group: deploy-${{ github.ref }}

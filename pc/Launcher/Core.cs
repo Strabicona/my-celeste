@@ -324,6 +324,14 @@ namespace MyCeleste
         static readonly Regex SyncedName = new Regex(@"^[A-Za-z0-9 _.'+\-]{1,100}\.celeste$");
         // screen settings belong to each device, not to the shared save
         static readonly string[] Screen = { "Fullscreen", "WindowScale", "ViewportPadding", "VSync" };
+        // Everest settings that suit a PC with plenty of memory; the web keeps its own
+        static readonly string[][] PcEverest = {
+            new[] { "LazyLoading_Yes_I_Know_This_Can_Cause_Bugs", "false" }, // all graphics ready before playing
+            new[] { "FastTextureLoading", "true" },
+            new[] { "LaunchWithoutIntro", "true" },
+            new[] { "AutoUpdateModsOnStartup", "false" }, // the packs come from the cloud
+        };
+        const string EVEREST = "modsettings-Everest.celeste";
         const int KEEP = 30;
 
         readonly Cloud cloud; readonly string prefix, dir, stateFile, keptDir, screenFile;
@@ -358,8 +366,20 @@ namespace MyCeleste
 
         static string Tag(string xml, string t) { var m = Regex.Match(xml, "<" + t + ">([^<]*)</" + t + ">"); return m.Success ? m.Groups[1].Value : null; }
         static string SetTag(string xml, string t, string v) { return Regex.Replace(xml, "<" + t + ">[^<]*</" + t + ">", m => "<" + t + ">" + v + "</" + t + ">"); }
+        static Regex Line(string key) { return new Regex("(?m)^" + key + ":[^\r\n]*"); }
         byte[] ToPc(string name, byte[] data)
         {
+            if (name == EVEREST)
+            {
+                var y = Encoding.UTF8.GetString(data);
+                foreach (var s in PcEverest)
+                {
+                    var m = Line(s[0]).Match(y);
+                    cloudScreen["everest:" + s[0]] = m.Success ? m.Value : "";
+                    y = m.Success ? Line(s[0]).Replace(y, s[0] + ": " + s[1]) : s[0] + ": " + s[1] + "\n" + y;
+                }
+                return new UTF8Encoding(false).GetBytes(y);
+            }
             if (name != "settings.celeste") return data;
             var xml = Encoding.UTF8.GetString(data);
             foreach (var t in Screen)
@@ -372,6 +392,17 @@ namespace MyCeleste
         }
         byte[] ToCloud(string name, byte[] data)
         {
+            if (name == EVEREST)
+            {
+                var y = Encoding.UTF8.GetString(data);
+                foreach (var s in PcEverest)
+                {
+                    var was = Json.S(cloudScreen, "everest:" + s[0]);
+                    if (was == "") y = new Regex("(?m)^" + s[0] + ":[^\r\n]*\r?\n?").Replace(y, "");
+                    else if (was != null) y = Line(s[0]).Replace(y, m => was);
+                }
+                return new UTF8Encoding(false).GetBytes(y);
+            }
             if (name != "settings.celeste") return data;
             var xml = Encoding.UTF8.GetString(data);
             foreach (var t in Screen)
@@ -516,13 +547,11 @@ namespace MyCeleste
             return sent;
         }
 
-        // Everest must not update mods by itself: the packs come from the cloud
-        public void NoModUpdates()
+        // first start without internet: no Everest settings yet
+        public void PcSettings()
         {
-            var p = Path.Combine(dir, "modsettings-Everest.celeste");
-            var t = Util.ReadText(p) ?? "";
-            var n = Regex.IsMatch(t, "(?m)^AutoUpdateModsOnStartup:") ? Regex.Replace(t, "(?m)^AutoUpdateModsOnStartup:[^\r\n]*", "AutoUpdateModsOnStartup: false") : "AutoUpdateModsOnStartup: false\n" + t;
-            if (n != t) Util.WriteText(p, n);
+            var p = Path.Combine(dir, EVEREST);
+            if (!File.Exists(p)) Util.WriteText(p, string.Concat(PcEverest.Select(s => s[0] + ": " + s[1] + "\n")));
         }
     }
 

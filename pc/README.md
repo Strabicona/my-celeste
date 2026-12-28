@@ -3,7 +3,7 @@
 The web version's twin for Windows: same cloud save, same mod packs, one map pack per start.
 
 - `Launcher/` the start window (.NET Framework 4.8, nothing to install). `Core.cs` = cloud, saves, packs, Everest; `Program.cs` = window.
-- `Mod/` the in-game part, an Everest mod: idle pause + save, clocks held while away, F9 Rafa controls, cloud warnings, "play here" (F10).
+- `Mod/` the in-game part, an Everest mod: idle pause + save, clocks held while away, F9 Rafa controls, cloud warnings, "play here" (F10), and `Tuning.cs` (fewer full clean-ups, priority).
 - `settings.json` the Everest version (keep it equal to the web's, `EVEREST_RUNNING` in `tools/upload_packs.py`) and the list of map packs. Another pack = another line here + a pack in `upload_packs.py` and `functions/_middleware.ts`.
 - `Test/` checks `Core.cs` against a local `wrangler pages dev`; never run it against the real site.
 

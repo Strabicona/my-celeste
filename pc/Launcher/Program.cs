@@ -150,7 +150,7 @@ namespace MyCeleste
             bool online = true;
             try
             {
-                var text = Encoding.UTF8.GetString(cloud.Download(MANIFEST, null));
+                var text = Encoding.UTF8.GetString(cloud.Download(MANIFEST + "?t=" + DateTime.UtcNow.Ticks, null));
                 manifest = Json.Obj(text); Util.WriteText(cached, text);
             }
             catch (Exception e)
@@ -195,13 +195,19 @@ namespace MyCeleste
             Process.Start(new ProcessStartInfo(self, how + (updated ? " --updated" : " --wait")) { UseShellExecute = false, WorkingDirectory = root });
             Ui(() => { busy = false; playing = false; Close(); });
         }
-        string testing;
+        string testing; bool tuning = true;
         void Selftest()
         {
             foreach (Dictionary<string, object> p in (List<object>)manifest["packs"])
-                try { testing = Json.S(p, "pack"); Util.Log("[selftest] " + testing); Play(testing, Json.S(p, "label")); Util.Log("[selftest] " + testing + " ended: " + status.Text); }
-                catch (Exception e) { Util.Log("[selftest] FAILED " + testing + ": " + e); }
-                finally { playing = false; }
+                // the first start prepares the mods; then without and with the speed changes
+                foreach (var how in new[] { "1-first", "2-untuned", "3-tuned" })
+                    try
+                    {
+                        var pack = Json.S(p, "pack"); testing = pack + "-" + how; tuning = how != "2-untuned";
+                        Util.Log("[selftest] " + testing); Play(pack, Json.S(p, "label")); Util.Log("[selftest] " + testing + " ended: " + status.Text);
+                    }
+                    catch (Exception e) { Util.Log("[selftest] FAILED " + testing + ": " + e); }
+                    finally { playing = false; }
             Util.WriteText(Path.Combine(data, "selftest-done.txt"), DateTime.Now.ToString());
             Relaunch("");
         }
@@ -272,7 +278,7 @@ namespace MyCeleste
                     Progress("Loading your save", 0);
                     synced = StartSync();
                 }
-                saves.NoModUpdates();
+                saves.PcSettings();
                 var link = Path.Combine(data, "link");
                 File.Delete(Path.Combine(link, "request.txt")); Status(synced ? "ok|" : "error|No internet: saves wait on this PC");
                 playing = true;
@@ -282,6 +288,7 @@ namespace MyCeleste
                 psi.EnvironmentVariables["EVEREST_SAVEPATH"] = data;
                 psi.EnvironmentVariables["EVEREST_DISABLE_UPDATER"] = "1";
                 psi.EnvironmentVariables["MY_CELESTE_LINK"] = link;
+                if (!tuning) psi.EnvironmentVariables["MY_CELESTE_TUNING"] = "0";
                 if (testing != null) psi.EnvironmentVariables["MY_CELESTE_SELFTEST"] = testing;
                 Util.Log("[game] starting " + pack);
                 Process.Start(psi);

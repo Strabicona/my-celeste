@@ -46,7 +46,9 @@ Ok(R(a,"0.celeste")=="web 5"&&R(a,"9.celeste")==null,"both changed, web newer: w
 Ok(Directory.GetFiles(Path.Combine(a,"Kept"),"*",SearchOption.AllDirectories).Any(f=>File.ReadAllText(f)=="pc 5"),"PC's version kept");
 // crash before sending: unsent save goes up next start
 W(a,"0.celeste","pc 6"); s=new SaveSync(c,P,a); s.Pull(); s.Push(false,yes); Ok(CG("0.celeste")=="pc 6","save left over from a crash goes up");
-s.NoModUpdates(); Ok(R(a,"modsettings-Everest.celeste").StartsWith("AutoUpdateModsOnStartup: false"),"mod auto-update off");
+var ev="AutoUpdateModsOnStartup: true\r\nLazyLoading_Yes_I_Know_This_Can_Cause_Bugs: true\r\nX: 1\r\n"; c.Put(P+"modsettings-Everest.celeste",B(ev)); s=new SaveSync(c,P,a); s.Pull(); var here=R(a,"modsettings-Everest.celeste");
+Ok(here.Contains("AutoUpdateModsOnStartup: false\r\n")&&here.Contains("Bugs: false")&&here.Contains("FastTextureLoading: true")&&here.Contains("X: 1"),"PC's Everest settings in place");
+W(a,"modsettings-Everest.celeste",here.Replace("X: 1","X: 2")); s.Push(false,yes); Ok(CG("modsettings-Everest.celeste")==ev.Replace("X: 1","X: 2"),"web's Everest settings unchanged in the cloud");
 Ok(Encoding.UTF8.GetString(c.Get("sj~0.celeste"))=="OTHER PREFIX","other saves untouched");
 // session
 var s1=new Session(c,true); var s2=new Session(c,true); s1.Claim(); Ok(s1.Still(),"session held"); s2.Claim(); Ok(!s1.Still()&&s2.Still()&&s1.LostTo.Contains("PC (Celeste app)"),"other computer noticed: "+s1.LostTo);

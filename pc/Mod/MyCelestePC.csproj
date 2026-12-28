@@ -16,5 +16,6 @@
     <Reference Include="$(CelesteLibs)/MonoMod.RuntimeDetour.dll" Private="false" />
     <Reference Include="$(CelesteLibs)/MonoMod.Utils.dll" Private="false" />
     <Reference Include="$(CelesteLibs)/YamlDotNet.dll" Private="false" />
+    <Reference Include="$(CelesteLibs)/Mono.Cecil.dll" Private="false" />
   </ItemGroup>
 </Project>

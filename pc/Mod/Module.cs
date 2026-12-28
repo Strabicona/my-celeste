@@ -42,6 +42,7 @@ public class MyCelestePCModule : EverestModule
         On.Monocle.Engine.RenderCore += Render;
         On.Celeste.Level.UpdateTime += UpdateTime;
         Rafa.On = Read("rafa.txt") == "1";
+        Tuning.Load();
         Selftest.Begin(link);
         Log("loaded" + (Rafa.On ? ", Rafa controls on" : ""));
     }
@@ -52,6 +53,7 @@ public class MyCelestePCModule : EverestModule
         On.Monocle.Engine.RenderCore -= Render;
         On.Celeste.Level.UpdateTime -= UpdateTime;
         Rafa.Undo();
+        Tuning.Unload();
     }
     internal static void Log(string s) => Logger.Log(LogLevel.Info, "MyCelestePC", s);
     static string Read(string f) { try { var p = Path.Combine(link, f); return File.Exists(p) ? File.ReadAllText(p).Trim() : ""; } catch { return null; } }
@@ -84,7 +86,8 @@ public class MyCelestePCModule : EverestModule
         }
 
         var keys = Keyboard.GetState();
-        bool front = self.IsActive;
+        bool front = self.IsActive || Selftest.Active;
+        if (Selftest.Active && !Selftest.Resting) lastInput = now;
         if (front)
         {
             if (keys.IsKeyDown(Keys.F9) && !before.IsKeyDown(Keys.F9))
@@ -123,11 +126,12 @@ public class MyCelestePCModule : EverestModule
     internal static bool Sent => sentAfterSave;
     internal static string SentAt => stateText;
     static bool sentAfterSave;
-    internal static void PretendIdle() { away = false; sentAfterSave = false; lastInput = DateTime.UtcNow.AddSeconds(-IDLE_SECONDS - 1); }
+    internal static void PretendIdle() { Selftest.Resting = true; away = false; sentAfterSave = false; lastInput = DateTime.UtcNow.AddSeconds(-IDLE_SECONDS - 1); }
+    internal static void PretendBack() { Selftest.Resting = false; Played(DateTime.UtcNow); }
     static void Played(DateTime now)
     {
         lastInput = now;
-        if (away && state != "lost") { away = false; Log("back"); }
+        if (away && state != "lost" && !Selftest.Resting) { away = false; Log("back"); }
     }
     static bool PadUsed()
     {

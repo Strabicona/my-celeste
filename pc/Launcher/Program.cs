@@ -37,7 +37,7 @@ namespace MyCeleste
             {
                 bool mine;
                 // after an update the old launcher needs a moment to close
-                try { mine = one.WaitOne(args.Contains("--updated") ? 10000 : 0); } catch (AbandonedMutexException) { mine = true; }
+                try { mine = one.WaitOne(args.Contains("--updated") || args.Contains("--wait") ? 10000 : 0); } catch (AbandonedMutexException) { mine = true; }
                 if (!mine) { MessageBox.Show("Celeste is already open. Look for it on the taskbar.", "Celeste"); return; }
                 try { File.Delete(self + ".old"); } catch { }
                 Application.Run(new Main(Path.GetDirectoryName(self), self, args));
@@ -80,6 +80,10 @@ namespace MyCeleste
             status.Location = new Point(px(24), px(278)); status.Size = new Size(px(372), px(44)); status.Text = "Looking for updates...";
             Controls.AddRange(new Control[] { title, buttons, rafa, bar, status });
             Shown += (s, e) => Run(Prepare);
+            // a self-test asked for while the window sits open
+            var watch = new System.Windows.Forms.Timer { Interval = 5000 };
+            watch.Tick += (s, e) => { if (!busy && !playing && !test && File.Exists(Path.Combine(root, "Data", "selftest-request.txt"))) { watch.Stop(); try { Relaunch("", false); } catch (Exception x) { Util.Log("relaunch: " + x.Message); } } };
+            watch.Start();
             FormClosing += (s, e) =>
             {
                 if (e.CloseReason != CloseReason.UserClosing) return;
@@ -186,9 +190,9 @@ namespace MyCeleste
             if (args.Contains("--selftest")) { Selftest(); return; }
             Say(online ? "Pick a map pack." : "No internet: you can play, your save goes up later.");
         }
-        void Relaunch(string how)
+        void Relaunch(string how, bool updated = true)
         {
-            Process.Start(new ProcessStartInfo(self, how + " --updated") { UseShellExecute = false, WorkingDirectory = root });
+            Process.Start(new ProcessStartInfo(self, how + (updated ? " --updated" : " --wait")) { UseShellExecute = false, WorkingDirectory = root });
             Ui(() => { busy = false; playing = false; Close(); });
         }
         string testing;
@@ -317,9 +321,11 @@ namespace MyCeleste
         {
             Thread.Sleep(4000);
             int gone = 0, fails = 0; var nextSession = DateTime.UtcNow.AddSeconds(30); var retry = DateTime.MinValue;
+            var began = DateTime.UtcNow;
             while (gone < 4)
             {
                 Thread.Sleep(1000);
+                if (testing != null && DateTime.UtcNow > began.AddMinutes(15)) { Util.Log("[selftest] stuck, closing the game"); StopGame(); }
                 gone = GameRunning() ? 0 : gone + 1; // Everest restarts itself after changing mods
                 var req = Path.Combine(link, "request.txt");
                 if (session.LostTo != null && File.Exists(req)) { Util.Log("[session] play here"); StopGame(); return true; }

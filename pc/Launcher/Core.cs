@@ -617,6 +617,8 @@ namespace MyCeleste
             progress("Downloading the mod loader", 0);
             var zip = cloud.Download(Json.S(want, "url"), Json.S(want, "sha256"));
             progress("Installing the mod loader (a minute or two)", 1);
+            // files copied from a read-only place stay marked read-only on Windows
+            foreach (var f in new DirectoryInfo(game).GetFiles("*", SearchOption.AllDirectories)) if (f.IsReadOnly) f.IsReadOnly = false;
             var full = Path.GetFullPath(game) + Path.DirectorySeparatorChar;
             using (var z = new ZipArchive(new MemoryStream(zip)))
                 foreach (var e in z.Entries)

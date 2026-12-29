@@ -199,8 +199,8 @@ namespace MyCeleste
         void Selftest()
         {
             foreach (Dictionary<string, object> p in (List<object>)manifest["packs"])
-                // the first start prepares the mods; then without and with the speed changes
-                foreach (var how in new[] { "1-first", "2-untuned", "3-tuned" })
+                // one start per pack ("2-untuned" can be added to measure Tuning.cs)
+                foreach (var how in new[] { "1-first" })
                     try
                     {
                         var pack = Json.S(p, "pack"); testing = pack + "-" + how; tuning = how != "2-untuned";

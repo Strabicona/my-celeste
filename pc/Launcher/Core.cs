@@ -548,6 +548,30 @@ namespace MyCeleste
             return sent;
         }
 
+        // The game ran without its map pack: nothing it wrote may reach the cloud.
+        // Changed files move to Kept and come back from the cloud at the next load.
+        // Only what it wrote itself (since); unsent progress from before stays.
+        public void Discard(DateTime since)
+        {
+            keptNow = null;
+            foreach (var f in Local().Values)
+            {
+                if (f.LastWriteTimeUtc < since) continue;
+                var data = Util.ReadShared(f.FullName); Known k;
+                if (known.TryGetValue(f.Name, out k) && k.Hash == Util.Sha(data)) continue;
+                Keep(f.Name, data, "a start without mods");
+                File.Delete(f.FullName); known.Remove(f.Name);
+            }
+            Remember(); clean.Clear(); last.Clear(); TrimKept();
+        }
+        // one full copy of the save from before the PC version was ever played
+        public void FirstCopy(string to)
+        {
+            if (Directory.Exists(to)) return;
+            foreach (var f in Local().Values) Util.WriteAtomic(Path.Combine(to + ".part", f.Name), Util.ReadShared(f.FullName));
+            if (Directory.Exists(to + ".part")) Directory.Move(to + ".part", to);
+        }
+
         // first start without internet: no Everest settings yet
         public void PcSettings()
         {
@@ -621,6 +645,19 @@ namespace MyCeleste
                 Util.WriteAtomic(to, cloud.Download(Json.S(o, "url"), sha));
                 Util.Log("[packs] original " + file);
             }
+        }
+        // This Everest always reads Game\Mods, so that folder is a link to the
+        // chosen pack's folder.
+        public static void Choose(string root, string pack)
+        {
+            var link = Path.Combine(root, "Game", "Mods"); var target = Path.Combine(root, "Packs", pack, "Mods");
+            var d = new DirectoryInfo(link);
+            if (d.Exists && (d.Attributes & FileAttributes.ReparsePoint) != 0) Directory.Delete(link, false); // the link only
+            else if (d.Exists) Directory.Move(link, Path.Combine(root, "Game", "Mods (unused) " + DateTime.Now.ToString("yyyyMMddHHmmss")));
+            var p = Process.Start(new ProcessStartInfo("cmd.exe", "/c mklink /J \"" + link + "\" \"" + target + "\"") { UseShellExecute = false, CreateNoWindow = true });
+            p.WaitForExit();
+            if (!Directory.Exists(link) || Directory.GetFiles(link, "*.zip").Length != Directory.GetFiles(target, "*.zip").Length)
+                throw new IOException("could not connect the map pack to the game");
         }
         public static bool HavePack(string root, string pack) { return File.Exists(Path.Combine(root, "Packs", pack, "pack.json")); }
 

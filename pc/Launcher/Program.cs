@@ -1,9 +1,9 @@
-// The PC version's start window: pick a map pack, everything else happens by
-// itself (updates, save from the cloud, the game, saves back to the cloud).
+// The PC version's start window. It first loads everything (updates, both map
+// packs, the save from the cloud) and only then shows the map packs to pick.
 //
 //   <root>\Celeste Launcher.exe
 //   <root>\Game              the game (a copy; made once)
-//   <root>\Packs\<pack>\Mods one mods folder per map pack
+//   <root>\Packs\<pack>\Mods one mods folder per map pack; Game\Mods links to the chosen one
 //   <root>\Data              save, key (encrypted), logs, replaced saves
 //
 // "--test" uses its own throwaway online save and its own folder (Data-test).
@@ -39,7 +39,9 @@ namespace MyCeleste
                 // after an update the old launcher needs a moment to close
                 try { mine = one.WaitOne(args.Contains("--updated") || args.Contains("--wait") ? 10000 : 0); } catch (AbandonedMutexException) { mine = true; }
                 if (!mine) { MessageBox.Show("Celeste is already open. Look for it on the taskbar.", "Celeste"); return; }
-                try { File.Delete(self + ".old"); } catch { }
+                // leftovers of updates
+                foreach (var f in Directory.GetFiles(Path.GetDirectoryName(self), Path.GetFileName(self) + ".old*")) try { File.Delete(f); } catch { }
+                try { Util.DeleteDir(Path.Combine(Path.GetDirectoryName(self), "_to_delete")); } catch { }
                 Application.Run(new Main(Path.GetDirectoryName(self), self, args));
                 one.ReleaseMutex();
             }
@@ -52,7 +54,7 @@ namespace MyCeleste
         const string MANIFEST = "https://github.com/Strabicona/my-celeste/releases/download/pc/version.json";
         static readonly Color Back = Color.FromArgb(17, 17, 27), Face = Color.FromArgb(30, 30, 46), Ink = Color.FromArgb(205, 214, 244), Purple = Color.FromArgb(203, 166, 247), Red = Color.FromArgb(243, 139, 168);
 
-        readonly string root, self, data; readonly bool test; readonly string[] args;
+        readonly string root, self, data; readonly bool test; readonly string manifestUrl; readonly string[] args;
         readonly Cloud cloud; SaveSync saves; Session session;
         Dictionary<string, object> manifest;
         readonly FlowLayoutPanel buttons = new FlowLayoutPanel(); readonly Label status = new Label(); readonly ProgressBar bar = new ProgressBar(); readonly CheckBox rafa = new CheckBox();
@@ -61,13 +63,17 @@ namespace MyCeleste
         public Main(string root, string self, string[] args)
         {
             this.root = root; this.self = self; this.args = args;
-            test = args.Contains("--test") || args.Contains("--selftest");
+            test = args.Contains("--test");
             data = Path.Combine(root, test ? "Data-test" : "Data");
             Directory.CreateDirectory(Path.Combine(root, "Data")); Directory.CreateDirectory(Path.Combine(data, "link"));
             Util.LogFile = Path.Combine(data, "launcher.log");
-            cloud = new Cloud(API, LoadKey());
+            // only for tests on a local copy of the storage
+            var local = Environment.GetEnvironmentVariable("MY_CELESTE_LOCAL");
+            if (local == null || !local.StartsWith("http://127.0.0.1:")) local = null;
+            manifestUrl = local == null ? MANIFEST : "http://127.0.0.1:8798/version.json";
+            cloud = new Cloud(local ?? API, LoadKey());
 
-            Text = test ? "Celeste (test)" : "Celeste"; Icon = new Icon(Assembly.GetExecutingAssembly().GetManifestResourceStream("icon.ico"));
+            Text = test ? "Celeste (test)" : "Celeste"; try { Icon = new Icon(Assembly.GetExecutingAssembly().GetManifestResourceStream("icon.ico")); } catch { }
             float k; using (var g = CreateGraphics()) k = g.DpiX / 96f;
             Func<int, int> px = v => (int)(v * k);
             BackColor = Back; ForeColor = Ink; Font = new Font("Segoe UI", 10f); StartPosition = FormStartPosition.CenterScreen;
@@ -80,10 +86,6 @@ namespace MyCeleste
             status.Location = new Point(px(24), px(278)); status.Size = new Size(px(372), px(44)); status.Text = "Looking for updates...";
             Controls.AddRange(new Control[] { title, buttons, rafa, bar, status });
             Shown += (s, e) => Run(Prepare);
-            // a self-test asked for while the window sits open
-            var watch = new System.Windows.Forms.Timer { Interval = 5000 };
-            watch.Tick += (s, e) => { if (!busy && !playing && !test && File.Exists(Path.Combine(root, "Data", "selftest-request.txt"))) { watch.Stop(); try { Relaunch("", false); } catch (Exception x) { Util.Log("relaunch: " + x.Message); } } };
-            watch.Start();
             FormClosing += (s, e) =>
             {
                 if (e.CloseReason != CloseReason.UserClosing) return;
@@ -150,7 +152,7 @@ namespace MyCeleste
             bool online = true;
             try
             {
-                var text = Encoding.UTF8.GetString(cloud.Download(MANIFEST + "?t=" + DateTime.UtcNow.Ticks, null));
+                var text = Encoding.UTF8.GetString(cloud.Download(manifestUrl + "?t=" + DateTime.UtcNow.Ticks, null));
                 manifest = Json.Obj(text); Util.WriteText(cached, text);
             }
             catch (Exception e)
@@ -168,48 +170,52 @@ namespace MyCeleste
                     try { Util.WriteAtomic(ModFile, cloud.Download(Json.S(mod, "url"), Json.S(mod, "sha256"))); }
                     catch (Exception e) { if (!File.Exists(ModFile)) throw; Util.Log("in-game part not updated: " + e.Message); }
             }
+            Shortcut();
+
+            // everything is loaded before anything can be picked
+            if (online)
+                try { Unlocked(() => cloud.List().Count); }
+                catch (IOException e) { online = false; Util.Log("offline: " + e.Message); }
+            object originals; manifest.TryGetValue("originals", out originals);
+            var ready = new List<Dictionary<string, object>>();
+            if (online) Install.Everest(cloud, root, Json.O(manifest, "everest"), Progress);
+            foreach (Dictionary<string, object> p in (List<object>)manifest["packs"])
+            {
+                string pack = Json.S(p, "pack"), label = Json.S(p, "label");
+                if (online)
+                    try
+                    {
+                        Progress("Checking " + label, 0);
+                        Unlocked(() => { Install.Pack(cloud, root, pack, (s, f) => Progress(label + ": " + s.ToLowerInvariant(), f)); return 0; });
+                        // the browser's altered copy also works, so a failed download never stops the game
+                        try { Install.Originals(cloud, root, pack, originals, Progress); } catch (IOException e) { Util.Log("original mod not fetched: " + e.Message); }
+                    }
+                    catch (IOException e) { Util.Log(label + " not updated: " + e.Message); }
+                if (!Install.HavePack(root, pack)) continue;
+                File.Copy(ModFile, Path.Combine(root, "Packs", pack, "Mods", "MyCelestePC.zip"), true);
+                ready.Add(p);
+            }
+            if (ready.Count == 0 || !File.Exists(Path.Combine(root, "Game", "Celeste.dll"))) throw new Exception("The game could not be loaded. Check the internet and open this again.");
+            saves = new SaveSync(cloud, test ? "pctest~" : "all~", data);
+            if (online)
+                try
+                {
+                    Progress("Loading your save from the cloud", 0);
+                    Unlocked(() => { saves.Pull(test ? "all~" : null); return 0; });
+                    saves.FirstCopy(Path.Combine(data, "Save before the PC version"));
+                }
+                catch (IOException e) { online = false; Util.Log("[saves] not loaded: " + e.Message); }
             Ui(() =>
             {
-                buttons.Controls.Clear();
-                foreach (Dictionary<string, object> p in (List<object>)manifest["packs"])
+                foreach (var p in ready)
                 {
                     var pack = p; var b = Button(Json.S(p, "label"), buttons.Width - 26, buttons.Height * 2 / 5 - 8);
-                    b.Click += (s, e) => Run(() => Play(Json.S(pack, "pack"), Json.S(pack, "label")));
+                    b.Enabled = false; // Run switches them on when all is done
+                    b.Click += (s, e) => { if (!busy) Run(() => Play(pack)); };
                     buttons.Controls.Add(b);
                 }
             });
-            Shortcut();
-            // asked for by a file (Claude's check after a change): unlock, then
-            // test every pack on the throwaway save, then open normally again
-            var ask = Path.Combine(root, "Data", "selftest-request.txt");
-            if (!test && File.Exists(ask))
-            {
-                Unlocked(() => cloud.List().Count);
-                File.Delete(ask); Relaunch("--selftest"); return;
-            }
-            if (args.Contains("--selftest")) { Selftest(); return; }
-            Say(online ? "Pick a map pack." : "No internet: you can play, your save goes up later.");
-        }
-        void Relaunch(string how, bool updated = true)
-        {
-            Process.Start(new ProcessStartInfo(self, how + (updated ? " --updated" : " --wait")) { UseShellExecute = false, WorkingDirectory = root });
-            Ui(() => { busy = false; playing = false; Close(); });
-        }
-        string testing; bool tuning = true;
-        void Selftest()
-        {
-            foreach (Dictionary<string, object> p in (List<object>)manifest["packs"])
-                // one start per pack ("2-untuned" can be added to measure Tuning.cs)
-                foreach (var how in new[] { "1-first" })
-                    try
-                    {
-                        var pack = Json.S(p, "pack"); testing = pack + "-" + how; tuning = how != "2-untuned";
-                        Util.Log("[selftest] " + testing); Play(pack, Json.S(p, "label")); Util.Log("[selftest] " + testing + " ended: " + status.Text);
-                    }
-                    catch (Exception e) { Util.Log("[selftest] FAILED " + testing + ": " + e); }
-                    finally { playing = false; }
-            Util.WriteText(Path.Combine(data, "selftest-done.txt"), DateTime.Now.ToString());
-            Relaunch("");
+            Say(online ? "Everything is loaded. Pick a map pack." : "No internet: you can play, your save goes up later.");
         }
         string ModFile { get { return Path.Combine(root, "Data", "MyCelestePC.zip"); } }
         static Button Button(string text, int w, int h)
@@ -250,58 +256,44 @@ namespace MyCeleste
         }
 
         // ---- playing
-        void Play(string pack, string label)
+        void Play(Dictionary<string, object> which)
         {
+            string pack = Json.S(which, "pack"), label = Json.S(which, "label");
             if (GameRunning()) throw new Exception("The game is still open. Close it first.");
-            bool online = true;
-            try { Unlocked(() => cloud.List().Count); }
-            catch (IOException e) { online = false; Util.Log("offline: " + e.Message); }
-            if (online)
-            {
-                Install.Everest(cloud, root, Json.O(manifest, "everest"), Progress);
-                try { Unlocked(() => { Install.Pack(cloud, root, pack, Progress); return 0; }); }
-                catch (IOException e) { if (!Install.HavePack(root, pack)) throw; Util.Log("pack update failed, playing the one here: " + e.Message); }
-            }
-            else if (!Install.HavePack(root, pack) || !File.Exists(Path.Combine(root, "Game", "Celeste.dll"))) throw new Exception("No internet, and this map pack is not on this PC yet.");
-            // the browser's altered copy also works, so a failed download never stops the game
-            object originals; manifest.TryGetValue("originals", out originals);
-            if (online) try { Install.Originals(cloud, root, pack, originals, Progress); } catch (IOException e) { Util.Log("original mod not fetched: " + e.Message); }
-            var mods = Path.Combine(root, "Packs", pack, "Mods");
-            File.Copy(ModFile, Path.Combine(mods, "MyCelestePC.zip"), true);
+            Install.Choose(root, pack);
 
             bool again;
             do
             {
                 again = false;
-                saves = new SaveSync(cloud, test ? "pctest~" : "all~", data);
                 session = new Session(cloud, test);
-                bool synced = false;
-                if (online)
-                {
-                    Progress("Loading your save", 0);
-                    synced = StartSync();
-                }
+                Say("Checking your save...");
+                bool synced = StartSync(); // quick: only what changed since the window opened
                 saves.PcSettings();
                 var link = Path.Combine(data, "link");
-                File.Delete(Path.Combine(link, "request.txt")); Status(synced ? "ok|" : "error|No internet: saves wait on this PC");
+                File.Delete(Path.Combine(link, "request.txt")); File.Delete(Path.Combine(link, "ready.txt")); Status(synced ? "ok|" : "error|No internet: saves wait on this PC");
                 playing = true;
                 Say("Starting " + label + "...");
                 var psi = new ProcessStartInfo(Path.Combine(root, "Game", "Celeste.exe")) { WorkingDirectory = Path.Combine(root, "Game"), UseShellExecute = false };
-                psi.EnvironmentVariables["EVEREST_MODDIR"] = mods;
                 psi.EnvironmentVariables["EVEREST_SAVEPATH"] = data;
-                psi.EnvironmentVariables["EVEREST_DISABLE_UPDATER"] = "1";
+                psi.EnvironmentVariables["MY_CELESTE_NEEDS"] = Json.S(which, "needs");
                 psi.EnvironmentVariables["MY_CELESTE_LINK"] = link;
-                if (tuning) psi.EnvironmentVariables["DOTNET_GCgen0size"] = "0x10000000"; // 256 MB between small clean-ups
-                if (!tuning) psi.EnvironmentVariables["MY_CELESTE_TUNING"] = "0";
-                if (testing != null) psi.EnvironmentVariables["MY_CELESTE_SELFTEST"] = testing;
+                psi.EnvironmentVariables["DOTNET_GCgen0size"] = "0x10000000"; // 256 MB between small clean-ups
                 Util.Log("[game] starting " + pack);
-                Process.Start(psi);
+                var began = DateTime.UtcNow;
+                started = Process.Start(psi);
                 Ui(() => WindowState = FormWindowState.Minimized);
-                again = Watch(label, ref synced, link);
+                bool loaded = false;
+                again = Watch(label, ref synced, link, ref loaded);
                 playing = false;
                 Ui(() => { WindowState = FormWindowState.Normal; Activate(); });
+                if (!loaded)
+                {
+                    // nothing from a start without its mods may reach the cloud
+                    saves.Discard(began);
+                    throw new Exception(label + " did not load, so the game was not used. Your save is untouched.");
+                }
                 if (!again) LastSend(synced);
-                else online = true;
             } while (again);
         }
         // claims this PC and loads the save; false when the cloud cannot be reached
@@ -313,31 +305,42 @@ namespace MyCeleste
         string lastStatus;
         void Status(string s) { if (s == lastStatus) return; try { Util.WriteText(Path.Combine(data, "link", "status.txt"), s); lastStatus = s; } catch { } }
 
+        Process started;
         bool GameRunning()
         {
-            var dir = Path.Combine(root, "Game") + "\\";
+            try { if (started != null && !started.HasExited) return true; } catch { }
+            // the game restarts itself after changing mods, so also look by name
+            var dir = Path.Combine(root, "Game") + Path.DirectorySeparatorChar;
             foreach (var p in Process.GetProcessesByName("Celeste"))
                 using (p) try { if (p.MainModule.FileName.StartsWith(dir, StringComparison.OrdinalIgnoreCase)) return true; } catch { }
             return false;
         }
         void StopGame()
         {
-            var dir = Path.Combine(root, "Game") + "\\";
+            try { if (started != null && !started.HasExited) { started.Kill(); started.WaitForExit(10000); } } catch (Exception e) { Util.Log("stopping the game: " + e.Message); }
+            var dir = Path.Combine(root, "Game") + Path.DirectorySeparatorChar;
             foreach (var p in Process.GetProcessesByName("Celeste"))
                 using (p) try { if (p.MainModule.FileName.StartsWith(dir, StringComparison.OrdinalIgnoreCase)) { p.Kill(); p.WaitForExit(10000); } } catch { }
         }
 
         // while the game runs: send saves, notice another computer. True = "Play here".
-        bool Watch(string label, ref bool synced, string link)
+        bool Watch(string label, ref bool synced, string link, ref bool loaded)
         {
             Thread.Sleep(4000);
             int gone = 0, fails = 0; var nextSession = DateTime.UtcNow.AddSeconds(30); var retry = DateTime.MinValue;
-            var began = DateTime.UtcNow;
             while (gone < 4)
             {
                 Thread.Sleep(1000);
-                if (testing != null && DateTime.UtcNow > began.AddMinutes(15)) { Util.Log("[selftest] stuck, closing the game"); StopGame(); }
                 gone = GameRunning() ? 0 : gone + 1; // Everest restarts itself after changing mods
+                if (!loaded)
+                {
+                    // no save goes up before the game says its map pack is there
+                    var said = Util.ReadText(Path.Combine(link, "ready.txt"));
+                    if (string.IsNullOrEmpty(said)) { Say(label + " is starting. The first time takes longer."); continue; }
+                    Util.Log("[game] " + said);
+                    if (!said.StartsWith("ok|")) { StopGame(); return false; }
+                    loaded = true;
+                }
                 var req = Path.Combine(link, "request.txt");
                 if (session.LostTo != null && File.Exists(req)) { Util.Log("[session] play here"); StopGame(); return true; }
                 if (session.LostTo != null || DateTime.UtcNow < retry) continue;

@@ -83,7 +83,7 @@ static class Selftest
         Say($"save loaded: {save.Name}, {save.TotalDeaths} deaths, {save.TotalStrawberries} berries, {TimeSpan.FromTicks(save.Time).TotalHours:0.0} h, version {save.Version}");
 
         var first = AreaData.Areas.FirstOrDefault(a => a.SID == "StrawberryJam2021/0-Lobbies/3-Advanced")
-            ?? AreaData.Areas.FirstOrDefault(a => a.SID != null && !a.SID.StartsWith("Celeste/") && !a.Interlude);
+            ?? AreaData.Areas.FirstOrDefault(a => a.SID != null && !a.SID.StartsWith("Celeste/"));
         foreach (var area in new[] { AreaData.Areas.First(a => a.SID == "Celeste/1-ForsakenCity"), first })
         {
             if (area == null) { Say("FAILED: no map of this pack"); continue; }
@@ -127,16 +127,16 @@ static class Selftest
             t = SaveData.Instance.Time; yield return Wait(2); Say(SaveData.Instance.Time > t ? "clock runs again" : "FAILED: the clock stays stopped");
 
             // Speedrun Tool's save state and load state
-            var t0 = AppDomain.CurrentDomain.GetAssemblies().SelectMany(a => { try { return a.GetTypes(); } catch { return Type.EmptyTypes; } }).FirstOrDefault(x => x.FullName == "Celeste.Mod.SpeedrunTool.SaveLoad.StateManager");
-            var sm = t0?.GetProperty("Instance", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(null) ?? t0?.GetField("Instance", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(null);
-            if (sm == null) Say("save states: not found (" + (t0 == null ? "no Speedrun Tool" : "no instance") + ")");
+            var slots = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("Celeste.Mod.SpeedrunTool.SaveLoad.SaveSlotsManager")).FirstOrDefault(x => x != null);
+            if (slots == null) Say("save states: no Speedrun Tool");
             else foreach (var n in new[] { "SaveState", "LoadState" })
                 {
                     string res;
                     try
                     {
-                        var m = t0.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Where(x => x.Name == n).OrderBy(x => x.GetParameters().Length).First();
-                        res = "" + m.Invoke(sm, m.GetParameters().Select(p => p.HasDefaultValue ? p.DefaultValue : p.ParameterType == typeof(string) ? "" : p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null).ToArray());
+                        var m = slots.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic).First(x => x.Name == n);
+                        var args = new object[m.GetParameters().Length];
+                        res = m.Invoke(null, args) + " " + string.Join(" ", args);
                     }
                     catch (Exception e) { res = "FAILED: " + (e.InnerException ?? e); }
                     Say(n + ": " + res);

@@ -32,7 +32,7 @@ public class MyCelestePCModule : EverestModule
     static HashSet<Keys> gameKeys = new();
     static string state = "ok", stateText = "";
     static string note; static DateTime noteUntil;
-    static bool asked;
+    static bool asked, told;
 
     public override void Load()
     {
@@ -72,6 +72,15 @@ public class MyCelestePCModule : EverestModule
     static void Tick(Engine self)
     {
         var now = DateTime.UtcNow;
+        // the launcher sends no save before it has read this
+        if (!told && Engine.Scene is Overworld o && o.Current != null)
+        {
+            told = true;
+            var needs = Environment.GetEnvironmentVariable("MY_CELESTE_NEEDS");
+            bool there = string.IsNullOrEmpty(needs) || Everest.Modules.Any(m => m.Metadata.Name == needs);
+            Write("ready.txt", (there ? "ok|" : "missing|") + Everest.Modules.Count + " mods, " + AreaData.Areas.Count + " maps");
+            Log("pack " + (there ? "loaded" : "MISSING: " + needs));
+        }
         if ((now - lastLook).TotalSeconds >= 1)
         {
             lastLook = now;

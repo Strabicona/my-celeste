@@ -7,11 +7,13 @@
   "packs": [
     {
       "label": "Strawberry Jam",
-      "pack": "mods-sj"
+      "pack": "mods-sj",
+      "needs": "StrawberryJam2021"
     },
     {
       "label": "D-Sides",
-      "pack": "mods-ds"
+      "pack": "mods-ds",
+      "needs": "Monika's D-Sides"
     }
   ],
   "originals": [

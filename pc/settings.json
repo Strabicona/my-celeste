@@ -5,7 +5,20 @@
     "sha256": "365256741ed8982e3512fb8afa233feee1a18900073776b7edf2cd0b1872c1ba"
   },
   "packs": [
-    { "label": "Strawberry Jam", "pack": "mods-sj" },
-    { "label": "D-Sides", "pack": "mods-ds" }
+    {
+      "label": "Strawberry Jam",
+      "pack": "mods-sj"
+    },
+    {
+      "label": "D-Sides",
+      "pack": "mods-ds"
+    }
+  ],
+  "originals": [
+    {
+      "file": "GravityHelper.zip",
+      "url": "https://gamebanana.com/mmdl/1864240",
+      "sha256": "43944cc2291303a0259bab8089c6879d1ddac0b23271cf3041d560466d6f7c30"
+    }
   ]
 }

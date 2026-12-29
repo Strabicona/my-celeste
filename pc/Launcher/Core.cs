@@ -328,6 +328,7 @@ namespace MyCeleste
         static readonly string[][] PcEverest = {
             new[] { "LazyLoading_Yes_I_Know_This_Can_Cause_Bugs", "false" }, // all graphics ready before playing
             new[] { "FastTextureLoading", "true" },
+            new[] { "UnloadUnusedAudio", "false" }, // sounds stay loaded
             new[] { "LaunchWithoutIntro", "true" },
             new[] { "AutoUpdateModsOnStartup", "false" }, // the packs come from the cloud
         };
@@ -606,6 +607,20 @@ namespace MyCeleste
             Util.WriteText(mark, Json.Write(new Dictionary<string, object> { { "key", key }, { "files", names } }));
             Util.DeleteDir(fresh); File.Delete(tar); File.Delete(doneFile);
             Util.Log("[packs] " + pack + " is now " + key + " (" + names.Count + " mods)");
+        }
+        // Mods that were altered only to survive in a browser (upload_packs.py
+        // EMPTIED, ARG_FIXED): the PC uses the same version as its author made it.
+        public static void Originals(Cloud cloud, string root, string pack, object list, Action<string, double> progress)
+        {
+            if (!(list is List<object>)) return;
+            foreach (Dictionary<string, object> o in (List<object>)list)
+            {
+                var file = Json.S(o, "file"); var sha = Json.S(o, "sha256"); var to = Path.Combine(root, "Packs", pack, "Mods", file);
+                if (!File.Exists(to) || Util.ShaFile(to) == sha) continue;
+                progress("Getting the original " + Path.GetFileNameWithoutExtension(file), 0);
+                Util.WriteAtomic(to, cloud.Download(Json.S(o, "url"), sha));
+                Util.Log("[packs] original " + file);
+            }
         }
         public static bool HavePack(string root, string pack) { return File.Exists(Path.Combine(root, "Packs", pack, "pack.json")); }
 

@@ -14,7 +14,8 @@ namespace MyCelestePC;
 
 static class Tuning
 {
-    const long PILE = 1500L << 20; // clean up after 1.5 GB of growth
+    // a quarter of the PC's memory, at most 8 GB, may pile up first
+    static readonly long PILE = Math.Min(8L << 30, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 4);
     static long after; static bool on;
     public static int Skipped, Done;
 

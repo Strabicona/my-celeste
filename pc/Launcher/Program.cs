@@ -263,6 +263,9 @@ namespace MyCeleste
                 catch (IOException e) { if (!Install.HavePack(root, pack)) throw; Util.Log("pack update failed, playing the one here: " + e.Message); }
             }
             else if (!Install.HavePack(root, pack) || !File.Exists(Path.Combine(root, "Game", "Celeste.dll"))) throw new Exception("No internet, and this map pack is not on this PC yet.");
+            // the browser's altered copy also works, so a failed download never stops the game
+            object originals; manifest.TryGetValue("originals", out originals);
+            if (online) try { Install.Originals(cloud, root, pack, originals, Progress); } catch (IOException e) { Util.Log("original mod not fetched: " + e.Message); }
             var mods = Path.Combine(root, "Packs", pack, "Mods");
             File.Copy(ModFile, Path.Combine(mods, "MyCelestePC.zip"), true);
 
@@ -288,6 +291,7 @@ namespace MyCeleste
                 psi.EnvironmentVariables["EVEREST_SAVEPATH"] = data;
                 psi.EnvironmentVariables["EVEREST_DISABLE_UPDATER"] = "1";
                 psi.EnvironmentVariables["MY_CELESTE_LINK"] = link;
+                if (tuning) psi.EnvironmentVariables["DOTNET_GCgen0size"] = "0x10000000"; // 256 MB between small clean-ups
                 if (!tuning) psi.EnvironmentVariables["MY_CELESTE_TUNING"] = "0";
                 if (testing != null) psi.EnvironmentVariables["MY_CELESTE_SELFTEST"] = testing;
                 Util.Log("[game] starting " + pack);

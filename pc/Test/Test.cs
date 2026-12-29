@@ -63,4 +63,5 @@ Up("v0001",tar); Install.Pack(c,tmp,"mods-ds",(x,y)=>{}); var m=Path.Combine(tmp
 Ok(new FileInfo(Path.Combine(m,"Big.zip")).Length>3000000&&Directory.GetFiles(m).Length==2,"pack unpacked, real mod replaces its stand-in, bad names skipped");
 File.WriteAllText(Path.Combine(m,"Own.zip"),"mine"); bool dl=false; Install.Pack(c,tmp,"mods-ds",(x,y)=>dl=true); Ok(!dl,"same version: no download");
 Up("v0002",File.ReadAllBytes(args[3])); Install.Pack(c,tmp,"mods-ds",(x,y)=>{}); Ok(!File.Exists(Path.Combine(m,"Big.zip"))&&File.Exists(Path.Combine(m,"Small.zip"))&&File.Exists(Path.Combine(m,"Own.zip")),"update removes old mods, keeps his own");
+var orig=new List<object>{new Dictionary<string,object>{{"file","Small.zip"},{"url",args[4]},{"sha256",args[5]}}}; Install.Originals(c,tmp,"mods-ds",orig,(x,y)=>{}); Ok(Util.ShaFile(Path.Combine(m,"Small.zip"))==args[5],"original mod replaces the browser's copy"); dl=false; Install.Pack(c,tmp,"mods-ds",(x,y)=>dl=true); Ok(!dl,"and does not trigger a new pack download");
 Directory.Delete(tmp,true); Console.WriteLine(bad==0?"ALL OK":bad+" FAILED"); return bad;
